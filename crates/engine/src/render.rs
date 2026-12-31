@@ -51,6 +51,9 @@ pub const RUN_IN: Samples = Samples(SAMPLE_RATE as i64 / 2);
 /// The reason a mix could not be rendered.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RenderError {
+    /// The solo index is outside the playlist.
+    #[error("there is no track at index {0}")]
+    SoloIndex(usize),
     /// The number of source buffers does not match the number of tracks.
     #[error("the mix has {tracks} tracks but {sources} sources were given")]
     SourceCount {
@@ -524,6 +527,34 @@ pub fn render_range(
     render_carrying(mix, span, load, stretchers, sink, progress, &mut |_| None)
 }
 
+/// Renders one track on the full mix timeline.
+///
+/// Only the track at the zero-based `index` is loaded and stretched. The
+/// other tracks still place its anchors and contribute to the tempo curve.
+/// The span and the track's gain and envelopes work as in [`render_range`].
+pub fn render_solo(
+    mix: &Mix,
+    index: usize,
+    span: Range<Samples>,
+    load: &mut Loader<'_>,
+    stretchers: &mut dyn FnMut(&Track) -> Box<dyn TimeStretcher>,
+    sink: &mut dyn FnMut(&[Frame]) -> Result<(), String>,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<Samples, RenderError> {
+    if index >= mix.tracks.len() {
+        return Err(RenderError::SoloIndex(index));
+    }
+    render_blocks(
+        mix,
+        span,
+        load,
+        stretchers,
+        sink,
+        progress,
+        Run::Solo(index),
+    )
+}
+
 /// A document handed to a run of the render that is already under way, to be
 /// rendered from the block boundary at which it is handed over.
 pub(crate) struct Handover {
@@ -695,7 +726,7 @@ pub(crate) fn render_carrying(
     progress: &mut dyn FnMut(Progress),
     carry: &mut Carry<'_>,
 ) -> Result<Samples, RenderError> {
-    let rendered = render_blocks(mix, span, load, stretchers, sink, progress, carry);
+    let rendered = render_blocks(mix, span, load, stretchers, sink, progress, Run::Mix(carry));
     // The run is over, so it takes nothing more. A document handed over just
     // before it stopped is answered here and dropped, since there is no run
     // left to render it.
@@ -703,8 +734,13 @@ pub(crate) fn render_carrying(
     rendered
 }
 
-/// The block loop of [`render_carrying`], which makes the final ask this
-/// function does not.
+/// Playback can accept edits during a full mix. A solo has a fixed playlist.
+enum Run<'a, 'b> {
+    Mix(&'a mut Carry<'b>),
+    Solo(usize),
+}
+
+/// The block loop shared by mix and solo renders.
 fn render_blocks(
     mix: &Mix,
     span: Range<Samples>,
@@ -712,7 +748,7 @@ fn render_blocks(
     stretchers: &mut dyn FnMut(&Track) -> Box<dyn TimeStretcher>,
     sink: &mut dyn FnMut(&[Frame]) -> Result<(), String>,
     progress: &mut dyn FnMut(Progress),
-    carry: &mut Carry<'_>,
+    mut run: Run<'_, '_>,
 ) -> Result<Samples, RenderError> {
     // A mix no document may hold has no safe layout, so the run refuses it
     // here, before a track is loaded, a stretcher is made, or the timeline is
@@ -739,6 +775,12 @@ fn render_blocks(
     // it, since that document may be longer or shorter than the one before it.
     let mut until = span.end;
     let mut spans = track_spans(&timeline, opening, length);
+    if let Run::Solo(index) = run {
+        // Exclude other tracks after layout, before the first run-in.
+        let selected = spans[index];
+        spans.fill((0, 0));
+        spans[index] = selected;
+    }
 
     // The output frame at which the render begins feeding each track, which
     // is where a track enters the mix unless the track is already being
@@ -805,7 +847,10 @@ fn render_blocks(
         // Transport::replace turns such a document away for the same reason
         // and keeps the document the transport is playing, and a transport is
         // the only caller that hands a document over, so the two agree.
-        let handover = carry(asking_again).filter(|handover| handover.mix.check().is_ok());
+        let handover = match &mut run {
+            Run::Mix(carry) => carry(asking_again).filter(|handover| handover.mix.check().is_ok()),
+            Run::Solo(_) => None,
+        };
         if let Some(handover) = handover {
             // A document with no tracks has no timeline and nothing left to
             // render, so the run ends here rather than going on with a

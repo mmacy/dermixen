@@ -21,7 +21,7 @@ pub use preview::CpalOutput;
 pub use preview::{Feed, Output, PlayReport, device_sample, play};
 pub use render::{
     BLOCK_FRAMES, Loader, Progress, RUN_IN, RenderError, Source, mix_length, render, render_range,
-    render_to,
+    render_solo, render_to,
 };
 #[cfg(feature = "signalsmith")]
 pub use stretch::SignalsmithStretcher;

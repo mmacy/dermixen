@@ -857,6 +857,38 @@
       }
     },
     "render": {
+      "oneOf": [
+        { "$ref": "#/$defs/mix_render" },
+        { "$ref": "#/$defs/solo" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["solos"],
+          "properties": {
+            "solos": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/solo" }
+            }
+          }
+        }
+      ]
+    },
+    "solo": {
+      "type": "object",
+      "description": "One clean audition from render --solo or render --solos.",
+      "additionalProperties": false,
+      "required": ["position", "hash", "path", "from_seconds", "length_samples", "length_seconds"],
+      "properties": {
+        "position": { "type": "integer", "minimum": 1 },
+        "hash": { "$ref": "#/$defs/hash" },
+        "path": { "type": "string" },
+        "from_seconds": { "type": "number", "minimum": 0 },
+        "length_samples": { "type": "integer", "minimum": 1 },
+        "length_seconds": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "mix_render": {
       "type": "object",
       "description": "The output of `dermixen render --json`. With `--handover`, the `handover` object says where the handover falls in the clip written.",
       "additionalProperties": false,
