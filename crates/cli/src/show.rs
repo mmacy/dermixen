@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use dermixen_core::{Anchors, BeatGrid, ContentHash, Mix, Samples, Seconds};
+use dermixen_core::{Anchors, BeatGrid, ContentHash, Mix, Samples, Seconds, Timeline};
 use serde::Serialize;
 
 use crate::analyze::print_json;
@@ -36,10 +36,22 @@ pub struct TrackLine {
     pub start_seconds: f64,
     /// When the track's last sample has been heard, counted the same way.
     pub end_seconds: f64,
+    /// When the first audible interval starts, or null for a muted track.
+    pub audible_start_seconds: Option<f64>,
+    /// When the last audible interval ends, or null for a muted track.
+    pub audible_end_seconds: Option<f64>,
     /// How many tempo nodes the track has.
     pub tempo_nodes: usize,
     /// How many volume nodes the track has.
     pub volume_nodes: usize,
+}
+
+/// The render timestamp of one beat in a track.
+#[derive(Debug, Serialize)]
+struct Cue {
+    position: usize,
+    beat: f64,
+    seconds: f64,
 }
 
 /// The whole mix laid out, as the `mix_show` JSON document holds it.
@@ -53,6 +65,8 @@ pub struct Layout {
     pub length_seconds: f64,
     /// One entry per track, in playlist order.
     pub tracks: Vec<TrackLine>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cue: Option<Cue>,
 }
 
 /// A length of audio written as minutes, seconds, and tenths.
@@ -81,13 +95,12 @@ fn file_name(path: &Path) -> String {
 /// rendered file. The length is that of the whole rendered mix, and matches
 /// the number of frames a render writes.
 pub fn layout(mix: &Path, document: &Mix) -> Layout {
-    let timeline = document.timeline();
-    let opening = timeline
-        .as_ref()
-        .map(|timeline| timeline.start())
-        .unwrap_or(Seconds::ZERO);
+    on_timeline(mix, document, document.timeline().as_ref())
+}
+
+fn on_timeline(mix: &Path, document: &Mix, timeline: Option<&Timeline>) -> Layout {
+    let opening = timeline.map(Timeline::start).unwrap_or(Seconds::ZERO);
     let length = timeline
-        .as_ref()
         .map(|timeline| timeline.end() - opening)
         .unwrap_or(Seconds::ZERO);
     let length_samples = length.to_samples().0.max(0);
@@ -97,14 +110,16 @@ pub fn layout(mix: &Path, document: &Mix) -> Layout {
         .iter()
         .enumerate()
         .map(|(index, track)| {
-            let placed = timeline.as_ref().map(|timeline| &timeline.tracks[index]);
-            let (start, end) = match (&timeline, placed) {
+            let placed = timeline.map(|timeline| &timeline.tracks[index]);
+            let (start, end) = match (timeline, placed) {
                 (Some(timeline), Some(placed)) => (
                     placed.start(&timeline.curve) - opening,
                     placed.end(&timeline.curve) - opening,
                 ),
                 _ => (Seconds::ZERO, Seconds::ZERO),
             };
+            let audible = timeline
+                .and_then(|timeline| crate::timing::audible_range(timeline, index, track, opening));
             TrackLine {
                 position: index + 1,
                 path: track.path.display().to_string(),
@@ -116,6 +131,8 @@ pub fn layout(mix: &Path, document: &Mix) -> Layout {
                 gain_db: track.gain.0,
                 start_seconds: start.0,
                 end_seconds: end.0,
+                audible_start_seconds: audible.as_ref().map(|span| span.start.to_seconds().0),
+                audible_end_seconds: audible.map(|span| span.end.to_seconds().0),
                 tempo_nodes: track.tempo.len(),
                 volume_nodes: track.volume.len(),
             }
@@ -127,6 +144,7 @@ pub fn layout(mix: &Path, document: &Mix) -> Layout {
         length_samples,
         length_seconds: Samples(length_samples).to_seconds().0,
         tracks,
+        cue: None,
     }
 }
 
@@ -161,12 +179,34 @@ pub fn print(layout: &Layout, json: bool) {
         length_text(Seconds(layout.length_seconds)),
         layout.length_samples
     );
+    if let Some(cue) = &layout.cue {
+        say!(
+            "track {} beat {} falls at {:.6} seconds",
+            cue.position,
+            cue.beat,
+            cue.seconds
+        );
+    }
 }
 
 /// Carries out `mix show`.
-pub fn run(mix: &Path, json: bool) -> Result<(), String> {
+pub fn run(mix: &Path, cue: Option<(usize, f64)>, json: bool) -> Result<(), String> {
     let document = crate::document::read(mix)?;
-    print(&layout(mix, &document), json);
+    let timeline = document.timeline();
+    let mut layout = on_timeline(mix, &document, timeline.as_ref());
+    if let Some((position, beat)) = cue {
+        let held = document.tracks.len();
+        let Some(timeline) = timeline.filter(|_| (1..=held).contains(&position)) else {
+            return Err(crate::document::no_such_track(mix, position, held));
+        };
+        let seconds = crate::timing::cue_time(&timeline, position - 1, beat, "--beat")?.0;
+        layout.cue = Some(Cue {
+            position,
+            beat,
+            seconds,
+        });
+    }
+    print(&layout, json);
     Ok(())
 }
 

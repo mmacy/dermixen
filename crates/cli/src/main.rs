@@ -28,6 +28,7 @@ mod scoreboard;
 mod settings;
 mod show;
 mod text;
+mod timing;
 
 use analyzers::Given;
 use text::note;
@@ -111,8 +112,10 @@ enum Command {
         #[arg(long = "for", value_name = "LENGTH")]
         length: Option<String>,
         /// Render the clip around the handover into this track, counting from one, instead of a span given by hand.
-        #[arg(long, value_name = "N", conflicts_with_all = ["from", "length"])]
+        #[arg(long, value_name = "N", conflicts_with = "from")]
         handover: Option<usize>,
+        #[command(flatten)]
+        window: render::Window,
         /// Print one JSON object instead of text.
         #[arg(long)]
         json: bool,
@@ -323,6 +326,12 @@ enum MixCommand {
     Show {
         /// The mix document.
         mix: PathBuf,
+        /// Locate a beat of this track, counting tracks from one.
+        #[arg(long, value_name = "N", requires = "beat")]
+        track: Option<usize>,
+        /// The local beat to locate in the render. Fractional beats are allowed.
+        #[arg(long, requires = "track", allow_negative_numbers = true)]
+        beat: Option<f64>,
         /// Print one JSON object instead of text.
         #[arg(long)]
         json: bool,
@@ -583,7 +592,12 @@ fn run(command: Command) -> Result<(), String> {
                 library: library.library.as_deref(),
                 json,
             }),
-            MixCommand::Show { mix, json } => show::run(&mix, json),
+            MixCommand::Show {
+                mix,
+                track,
+                beat,
+                json,
+            } => show::run(&mix, track.zip(beat), json),
             MixCommand::MoveAnchor {
                 mix,
                 track,
@@ -610,6 +624,7 @@ fn run(command: Command) -> Result<(), String> {
             from,
             length,
             handover,
+            window,
             json,
         } => render::run(&render::Args {
             mix: &mix,
@@ -617,6 +632,7 @@ fn run(command: Command) -> Result<(), String> {
             from: from.as_deref(),
             length: length.as_deref(),
             handover,
+            window,
             json,
         }),
         Command::Settings { command } => match command {

@@ -536,6 +536,17 @@
           "type": "number",
           "minimum": 0
         },
+        "cue": {
+          "type": "object",
+          "description": "The timestamp for a beat requested with --track and --beat.",
+          "additionalProperties": false,
+          "required": ["position", "beat", "seconds"],
+          "properties": {
+            "position": { "type": "integer", "minimum": 1 },
+            "beat": { "type": "number" },
+            "seconds": { "type": "number", "minimum": 0 }
+          }
+        },
         "tracks": {
           "type": "array",
           "items": {
@@ -552,6 +563,8 @@
               "gain_db",
               "start_seconds",
               "end_seconds",
+              "audible_start_seconds",
+              "audible_end_seconds",
               "tempo_nodes",
               "volume_nodes"
             ],
@@ -591,6 +604,16 @@
               "end_seconds": {
                 "type": "number",
                 "description": "When the track's last sample has been heard, counted the same way."
+              },
+              "audible_start_seconds": {
+                "type": ["number", "null"],
+                "minimum": 0,
+                "description": "The start of the first audible interval in render seconds, or null for a muted track."
+              },
+              "audible_end_seconds": {
+                "type": ["number", "null"],
+                "minimum": 0,
+                "description": "The end of the last audible interval in render seconds, or null for a muted track."
               },
               "tempo_nodes": {
                 "type": "integer",
@@ -658,6 +681,8 @@
               "gain_db",
               "start_seconds",
               "end_seconds",
+              "audible_start_seconds",
+              "audible_end_seconds",
               "tempo_nodes",
               "volume_nodes",
               "artist",
@@ -701,6 +726,16 @@
               "end_seconds": {
                 "type": "number",
                 "description": "When the track's last sample has been heard, counted the same way."
+              },
+              "audible_start_seconds": {
+                "type": ["number", "null"],
+                "minimum": 0,
+                "description": "The start of the first audible interval in render seconds, or null for a muted track."
+              },
+              "audible_end_seconds": {
+                "type": ["number", "null"],
+                "minimum": 0,
+                "description": "The end of the last audible interval in render seconds, or null for a muted track."
               },
               "tempo_nodes": {
                 "type": "integer",
@@ -871,10 +906,15 @@
               "minimum": 0,
               "description": "How long the clip is."
             },
+            "center_seconds": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Where --center-beat falls, counted from the start of the clip."
+            },
             "rise_seconds": {
               "type": "number",
               "minimum": 0,
-              "description": "Where the incoming track's rise begins, thirty-two beats before its intro anchor, counted from the start of the clip."
+              "description": "Where the incoming track rises, counted from the start of the clip."
             },
             "anchor_seconds": {
               "type": "number",
@@ -884,7 +924,7 @@
             "outgoing_end_seconds": {
               "type": "number",
               "minimum": 0,
-              "description": "Where the outgoing track's last sample is heard, counted from the start of the clip."
+              "description": "Where the outgoing track ends, counted from the start of the clip. With --audible this is the end of the last audible interval."
             }
           }
         }

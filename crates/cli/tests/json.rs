@@ -389,3 +389,72 @@ fn mix_set_gain_prints_the_timeline() {
     fits(&value, "mix_show");
     assert_eq!(value["tracks"][1]["gain_db"].as_f64(), Some(-3.0));
 }
+
+#[test]
+fn audible_times_use_the_file_limits_and_the_level_after_gain() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = two_track_mix(dir.path());
+    let mut mix = dermixen_core::Mix::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let first = &mut mix.tracks[0];
+    first.grid.bpm = dermixen_core::Bpm(120.0);
+    first.grid.first_beat = dermixen_core::Samples(22_050);
+    first.gain = dermixen_core::Decibels(-10.0);
+    first.tempo.clear();
+    first.volume = serde_json::from_value(serde_json::json!([
+        {"beat": -5, "db": -80},
+        {"beat": 0, "db": 0},
+        {"beat": 10, "db": -100}
+    ]))
+    .unwrap();
+    mix.tracks[1].tempo.clear();
+    std::fs::write(&path, mix.checked_json().unwrap()).unwrap();
+    let shown = json(&dermixen(
+        dir.path(),
+        &[],
+        &[
+            "mix", "show", "set.dmx", "--track", "1", "--beat", "-0.5", "--json",
+        ],
+    ));
+    fits(&shown, "mix_show");
+    assert_eq!(shown["cue"]["seconds"], 0.25);
+    assert_eq!(shown["tracks"][0]["audible_start_seconds"], 0.0);
+    assert_eq!(shown["tracks"][0]["audible_end_seconds"], 4.5);
+}
+
+#[test]
+fn centered_clips_stop_at_the_mix_edges_and_reject_invalid_requests() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    two_track_mix(dir);
+    let render = |options: &[&str]| {
+        let mut args = vec!["render", "set.dmx", "clip.wav", "--handover", "2", "--json"];
+        args.extend_from_slice(options);
+        dermixen(dir, &[], &args)
+    };
+    for options in [
+        &["--center-beat", "NaN", "--for", "10"][..],
+        &["--center-beat", "999", "--for", "10"],
+        &["--center-beat", "0"],
+        &["--for", "10"],
+        &["--before", "1"],
+        &["--audible", "--center-beat", "0", "--for", "10"],
+    ] {
+        assert!(!render(options).status.success(), "{options:?}");
+    }
+    assert!(!dir.join("clip.wav").exists());
+    let centered = json(&render(&["--center-beat", "0", "--for", "2:00"]));
+    fits(&centered, "render");
+    let shown = json(&dermixen(
+        dir,
+        &[],
+        &[
+            "mix", "show", "set.dmx", "--track", "2", "--beat", "0", "--json",
+        ],
+    ));
+    assert_eq!(centered["length_samples"], shown["length_samples"]);
+    assert_eq!(centered["handover"]["from_seconds"], 0.0);
+    assert_eq!(
+        centered["handover"]["center_seconds"],
+        shown["cue"]["seconds"]
+    );
+}
