@@ -63,7 +63,6 @@ fn near(value: &serde_json::Value, expected: f64) {
 }
 
 #[test]
-#[ignore = "Audible windows and track cues"]
 fn cue_inside_a_ramp_locates_the_rendered_pulse() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
@@ -132,7 +131,6 @@ fn cue_inside_a_ramp_locates_the_rendered_pulse() {
 }
 
 #[test]
-#[ignore = "Audible and centered handovers"]
 fn a_long_rise_and_a_muted_tail_define_the_clip() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
