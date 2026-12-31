@@ -150,3 +150,132 @@ fn a_constant_mix_tempo_changes_the_pitch_of_each_unlocked_track() {
         );
     }
 }
+
+#[test]
+#[ignore = "Move every node of a saved custom blend with its intro anchor"]
+fn moving_a_saved_custom_blend_keeps_its_shape_and_the_next_transition() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let audio = synth::kicks(Bpm(180.0), Seconds::ZERO, Seconds(200.0));
+    write_wav(&dir.join("deck.wav"), &audio, WavDepth::Int16).unwrap();
+    let run = |args: &[&str]| ok(&dermixen(dir, &[], args));
+    run(&["mix", "new", "set.dmx"]);
+    run(&[
+        "mix", "add", "set.dmx", "deck.wav", "--bpm", "180", "--intro", "0", "--outro", "300",
+    ]);
+    let first = read(dir);
+    let save = |mix: &Mix| fs::write(dir.join("set.dmx"), mix.checked_json().unwrap()).unwrap();
+    for bars in [48, 64, 72] {
+        save(&first);
+        run(&[
+            "mix",
+            "add",
+            "set.dmx",
+            "deck.wav",
+            "--bpm",
+            "174",
+            "--intro",
+            "128",
+            "--outro",
+            "512",
+            "--blend-bars",
+            &bars.to_string(),
+            "--swap-beats",
+            "96",
+            "--hold-mids",
+        ]);
+        run(&[
+            "mix",
+            "add",
+            "set.dmx",
+            "deck.wav",
+            "--bpm",
+            "180",
+            "--intro",
+            "0",
+            "--outro",
+            "300",
+            "--preset",
+            "bass-swap",
+        ]);
+        let mut mix = read(dir);
+        let track = &mut mix.tracks[1];
+        let end = Beats(128.0 + f64::from(bars * 4));
+        assert_eq!(track.volume.value_at(Beats(128.0)), Decibels::SILENCE);
+        assert_eq!(track.eq.low.value_at(Beats(224.0)), Decibels::UNITY);
+        assert_eq!(track.eq.mid.value_at(Beats(224.0)), Decibels(-9.0));
+        assert!(track.tempo.iter().any(|node| node.at == end));
+        // Hand edits before and after the rise stay at their own beats.
+        for beat in [48.0, 480.0] {
+            let node = EnvelopeNode {
+                at: Beats(beat),
+                value: Decibels(-2.0),
+            };
+            track.volume.insert(node).unwrap();
+            track.eq.high.insert(node).unwrap();
+        }
+        track.tempo.push(dermixen_core::TempoNode {
+            at: Beats(480.0),
+            bpm: Bpm(175.0),
+        });
+        track.tempo.sort_by(|a, b| a.at.0.total_cmp(&b.at.0));
+        save(&mix);
+        if bars == 72 {
+            run(&["mix", "set-tempo", "set.dmx", "105.55"]);
+        }
+        let original = read(dir);
+        for intro in [160, 176, 96, 128] {
+            run(&[
+                "mix",
+                "move-anchor",
+                "set.dmx",
+                "2",
+                "--intro",
+                &intro.to_string(),
+            ]);
+            let moved = read(dir);
+            assert_eq!(moved.tracks[0], original.tracks[0]);
+            assert_eq!(moved.tracks[2], original.tracks[2]);
+            assert_eq!(moved.fixed_bpm(), original.fixed_bpm());
+            let before = &original.tracks[1];
+            let after = &moved.tracks[1];
+            assert_eq!(after.anchors.intro, Beats(f64::from(intro)));
+            assert_eq!(after.anchors.outro, Beats(512.0));
+            let shift = |beat: Beats| {
+                if (Beats(128.0)..=end).contains(&beat) {
+                    beat + Beats(f64::from(intro - 128))
+                } else {
+                    beat
+                }
+            };
+            for (old, new) in [
+                (&before.volume, &after.volume),
+                (&before.eq.low, &after.eq.low),
+                (&before.eq.mid, &after.eq.mid),
+                (&before.eq.high, &after.eq.high),
+            ] {
+                let expected: Vec<_> = old
+                    .nodes()
+                    .iter()
+                    .map(|n| EnvelopeNode {
+                        at: shift(n.at),
+                        ..*n
+                    })
+                    .collect();
+                assert_eq!(new.nodes(), expected, "{bars} bars at beat {intro}");
+            }
+            let mut tempo = before.tempo.clone();
+            for node in &mut tempo {
+                node.at = shift(node.at);
+            }
+            assert_eq!(after.tempo, tempo);
+            if bars == 48 && intro == 160 {
+                assert_eq!(after.volume.value_at(Beats(160.0)), Decibels::SILENCE);
+                assert_eq!(after.eq.low.value_at(Beats(255.0)), Decibels::SILENCE);
+                assert_eq!(after.eq.low.value_at(Beats(256.0)), Decibels::UNITY);
+                assert_eq!(after.eq.mid.value_at(Beats(256.0)), Decibels(-9.0));
+                assert_eq!(after.volume.value_at(Beats(352.0)), Decibels::UNITY);
+            }
+        }
+    }
+}
