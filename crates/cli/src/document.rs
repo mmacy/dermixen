@@ -1,13 +1,12 @@
-//! The `mix new`, `mix add`, `mix move-anchor`, and `mix set-gain` commands,
-//! which create a mix document, extend it, re-anchor it, and level it.
+//! Commands that create or change a mix document.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use dermixen_core::files::{LARGEST_DOCUMENT, read_text, write_atomically};
 use dermixen_core::{
-    Anchor, Anchors, Beats, Decibels, Edit, EditError, Envelope, EqEnvelopes, MAX_BEAT, Mix,
-    Preset, Settings, Track, apply, apply_edit, clear_incoming, clear_outgoing,
+    Anchor, Anchors, BEATS_PER_BAR, Beats, Bpm, Decibels, Edit, EditError, Envelope, EqEnvelopes,
+    MAX_BEAT, Mix, Preset, Settings, Track, apply, apply_edit, clear_incoming, clear_outgoing,
     fits_between_the_anchors, leveling_gain, outro_for, span_of,
 };
 use dermixen_library::TrackRecord;
@@ -380,6 +379,16 @@ pub struct AddArgs<'a> {
     pub preset: &'a str,
     /// The length of the transition in bars.
     pub bars: u32,
+    /// Length of a custom blend from the intro anchor.
+    pub blend_bars: Option<u32>,
+    /// Bass exchange in beats from entry.
+    pub swap_beats: Option<u32>,
+    /// Outgoing fade end in beats from entry.
+    pub fade_beats: Option<u32>,
+    /// Attenuate the incoming mid band until the exchange.
+    pub hold_mids: bool,
+    /// Replace the entire mix tempo curve when present.
+    pub fixed_bpm: Option<f64>,
     /// The intro anchor, when it was given.
     pub intro: Option<f64>,
     /// The outro anchor, when it was given.
@@ -394,6 +403,44 @@ pub struct AddArgs<'a> {
     pub json: bool,
     /// The library file, when one was named.
     pub library: Option<&'a Path>,
+}
+
+impl AddArgs<'_> {
+    fn transition(&self) -> Result<Preset, String> {
+        let preset = preset_of(self.preset, self.bars)?;
+        let Some(bars) = self.blend_bars else {
+            return Ok(preset);
+        };
+        if preset != Preset::Blend {
+            return Err("--blend-bars requires the blend preset".to_owned());
+        }
+        let span = bars
+            .checked_mul(BEATS_PER_BAR)
+            .filter(|&n| n > 0 && f64::from(n) <= MAX_BEAT.0)
+            .ok_or_else(|| {
+                format!(
+                    "--blend-bars must be from 1 to {}",
+                    MAX_BEAT.0 / f64::from(BEATS_PER_BAR)
+                )
+            })?;
+        let swap_beats = self.swap_beats.unwrap_or(span / 2);
+        let fade_beats = self.fade_beats.unwrap_or(span);
+        if swap_beats == 0 || swap_beats >= span {
+            return Err(format!("--swap-beats must be from 1 to {}", span - 1));
+        }
+        if fade_beats <= swap_beats || fade_beats > span {
+            return Err(format!(
+                "--fade-beats must be from {} to {span}",
+                swap_beats + 1
+            ));
+        }
+        Ok(Preset::CustomBlend {
+            bars,
+            swap_beats,
+            fade_beats,
+            hold_mids: self.hold_mids,
+        })
+    }
 }
 
 /// The record for a file, taken from the library when the library already
@@ -529,8 +576,23 @@ pub fn join(document: &mut Mix, at: usize, track: Track, preset: Preset) -> Resu
     if at > 0 {
         check_fit(&document.tracks[at - 1], preset)?;
     }
+    if matches!(preset, Preset::CustomBlend { .. }) {
+        if document.tracks.is_empty() {
+            return Err("--blend-bars needs a neighboring track. Add the first track without a blend length.".to_owned());
+        }
+        if let Some(next) = document.tracks.get(at) {
+            check_fit(next, preset)?;
+            if at + 1 < document.tracks.len() && next.anchors.span() == span_of(preset) {
+                return Err(format!(
+                    "the rise would reach the next transition at beat {} of {}. Ask for fewer bars.",
+                    next.anchors.outro.0,
+                    next.path.display()
+                ));
+            }
+        }
+    }
     let goes_between_two_tracks = at > 0 && at < document.tracks.len();
-    if at < document.tracks.len() {
+    if at < document.tracks.len() || matches!(preset, Preset::CustomBlend { .. }) {
         check_fit(&track, preset)?;
     }
     document.tracks.insert(at, track);
@@ -577,8 +639,13 @@ pub fn join(document: &mut Mix, at: usize, track: Track, preset: Preset) -> Resu
 /// is true of the file either way.
 pub fn add(args: &AddArgs<'_>) -> Result<(), String> {
     let settings = crate::settings::read()?;
-    let preset = preset_of(args.preset, args.bars)?;
+    let preset = args.transition()?;
     let mut document = read(args.mix)?;
+    let fixed = args
+        .fixed_bpm
+        .map(|bpm| playback_bpm("--fixed-bpm", bpm))
+        .transpose()?
+        .or_else(|| document.fixed_bpm());
     let at = placement(args.mix, args.position, document.tracks.len())?;
     let path = analyze::canonical(args.file)?;
     let record = record_for(&path, &args.given, args.library, &settings)?;
@@ -595,8 +662,32 @@ pub fn add(args: &AddArgs<'_>) -> Result<(), String> {
         },
     )?;
     join(&mut document, at, track, preset)?;
+    if let Some(bpm) = fixed {
+        document.set_fixed_bpm(bpm);
+    }
     replace(args.mix, &document)?;
     crate::show::print(&crate::show::layout(args.mix, &document), args.json);
+    Ok(())
+}
+
+fn playback_bpm(name: &str, value: f64) -> Result<Bpm, String> {
+    let bpm = Bpm(value);
+    if !bpm.is_valid() {
+        return Err(format!(
+            "{name} must be from {} to {} beats per minute",
+            Bpm::LOWEST.0,
+            Bpm::HIGHEST.0
+        ));
+    }
+    Ok(bpm)
+}
+
+/// Replaces the mix's tempo curve without changing any source grid.
+pub fn set_tempo(mix: &Path, bpm: f64, json: bool) -> Result<(), String> {
+    let mut document = read(mix)?;
+    document.set_fixed_bpm(playback_bpm("the playback tempo", bpm)?);
+    replace(mix, &document)?;
+    crate::show::print(&crate::show::layout(mix, &document), json);
     Ok(())
 }
 
@@ -839,6 +930,44 @@ mod tests {
         track.anchors.outro = Beats(1.0);
         assert!(check_fit(&track, Preset::Cut).is_ok());
         assert!(check_fit(&track, Preset::Beatmix { bars: 1 }).is_err());
+    }
+
+    #[test]
+    fn a_custom_rise_cannot_overwrite_the_next_transition() {
+        let blend = Preset::CustomBlend {
+            bars: 8,
+            swap_beats: 16,
+            fade_beats: 28,
+            hold_mids: true,
+        };
+        let mut mix = Mix::new();
+        assert!(join(&mut mix, 0, a_track(), blend).is_err());
+        mix.tracks.push(a_track());
+        let mut short = a_track();
+        short.anchors.outro = Beats(24.0);
+        assert!(join(&mut mix, 1, short.clone(), blend).is_err());
+        mix.tracks.extend([short, a_track()]);
+        let custom = EnvelopeNode {
+            at: Beats(32.0),
+            value: Decibels(-4.25),
+        };
+        mix.tracks[1].volume.insert(custom).unwrap();
+        for outro in [24.0, 32.0] {
+            mix.tracks[1].anchors.outro = Beats(outro);
+            let before = mix.clone();
+            assert!(join(&mut mix, 1, a_track(), blend).is_err());
+            assert_eq!(mix, before);
+        }
+        mix.tracks[1].anchors.outro = Beats(40.0);
+        let custom = EnvelopeNode {
+            at: Beats(40.0),
+            ..custom
+        };
+        mix.tracks[1].volume.insert(custom).unwrap();
+        let last = mix.tracks[2].clone();
+        join(&mut mix, 1, a_track(), blend).unwrap();
+        assert!(mix.tracks[2].volume.nodes().contains(&custom));
+        assert_eq!(mix.tracks[3], last);
     }
 
     #[test]

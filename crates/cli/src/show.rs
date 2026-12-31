@@ -59,6 +59,9 @@ struct Cue {
 pub struct Layout {
     /// The mix document.
     pub path: String,
+    /// The explicit playback tempo when the whole mix runs at one speed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixed_bpm: Option<f64>,
     /// The length of the rendered mix.
     pub length_samples: i64,
     /// The same length in seconds.
@@ -141,6 +144,7 @@ fn on_timeline(mix: &Path, document: &Mix, timeline: Option<&Timeline>) -> Layou
 
     Layout {
         path: mix.display().to_string(),
+        fixed_bpm: document.fixed_bpm().map(|bpm| bpm.0),
         length_samples,
         length_seconds: Samples(length_samples).to_seconds().0,
         tracks,
@@ -154,6 +158,9 @@ pub fn print(layout: &Layout, json: bool) {
     if json {
         print_json(layout);
         return;
+    }
+    if let Some(bpm) = layout.fixed_bpm {
+        say!("Fixed playback tempo {bpm} bpm");
     }
     for track in &layout.tracks {
         say!(

@@ -550,6 +550,7 @@ mod tests {
         beatmix(&mut first, &mut second, 8);
         let mut timeline = Timeline::new(Mix {
             tracks: vec![first, second],
+            ..Mix::default()
         });
         timeline.set_view(View {
             width_px: 800.0,

@@ -1051,6 +1051,9 @@ pub fn mix_length(mix: &Mix) -> Samples {
 /// [`mix_length`] answers its real length. Every entry point of the engine
 /// that renders runs the whole of `Mix::check` and refuses such a mix.
 fn lays_out(mix: &Mix) -> bool {
+    if mix.starting_bpm.is_some_and(|bpm| !bpm.is_valid()) {
+        return false;
+    }
     // A comparison against NaN is false, so each test below rules out a beat
     // that is not a number as well as one that is out of range.
     let beat_in_range = |beat: Beats| beat.0.abs() <= MAX_BEAT.0;
@@ -1199,6 +1202,7 @@ mod tests {
         (
             Mix {
                 tracks: vec![track],
+                ..Mix::default()
             },
             audio,
         )
@@ -1339,6 +1343,7 @@ mod tests {
         // Every value Mix::timeline names under "Panics", each on its own.
         type Damage = fn(&mut Mix);
         let damages: Vec<(&str, Damage)> = vec![
+            ("starting_bpm", |mix| mix.starting_bpm = Some(Bpm(f64::NAN))),
             ("grid.bpm", |mix| mix.tracks[0].grid.bpm = Bpm(f64::NAN)),
             ("grid.bpm", |mix| mix.tracks[0].grid.bpm = Bpm(0.0)),
             ("grid.bpm", |mix| mix.tracks[0].grid.bpm = Bpm(1e-300)),

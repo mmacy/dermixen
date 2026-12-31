@@ -13,7 +13,6 @@ fn read(dir: &Path) -> Mix {
 }
 
 #[test]
-#[ignore = "custom blend"]
 fn the_rise_starts_at_the_given_beat_and_leaves_the_previous_transition_alone() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
@@ -76,7 +75,6 @@ fn the_rise_starts_at_the_given_beat_and_leaves_the_previous_transition_alone() 
 }
 
 #[test]
-#[ignore = "fixed playback tempo"]
 fn a_constant_mix_tempo_changes_the_pitch_of_each_unlocked_track() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

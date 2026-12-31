@@ -210,6 +210,38 @@ mod presets {
     }
 
     #[test]
+    fn a_short_outgoing_tail_does_not_move_the_incoming_blend() {
+        for tail in [0.0, 0.5, 2.0, 96.0, 128.0, 200.0] {
+            let mut a = timed_track(0.0, 512.0, 512.0 + tail);
+            let mut b = timed_track(128.0, 512.0, 640.0);
+            apply(
+                Preset::CustomBlend {
+                    bars: 64,
+                    swap_beats: 96,
+                    fade_beats: 176,
+                    hold_mids: false,
+                },
+                &mut a,
+                &mut b,
+            );
+            for curve in [&a.volume, &a.eq.low, &b.volume, &b.eq.low] {
+                assert!(curve.nodes().windows(2).all(|pair| pair[0].at < pair[1].at));
+            }
+            assert_eq!(a.volume.value_at(Beats(512.0)), Decibels::UNITY);
+            if tail > 0.0 {
+                let end = a.volume.nodes().last().unwrap();
+                assert_eq!(end.at, Beats(512.0 + tail.min(176.0)));
+                assert_eq!(end.value, Decibels::SILENCE);
+            }
+            assert!(b.eq.mid.is_empty());
+            assert_eq!(b.volume.nodes().first().unwrap().at, Beats(128.0));
+            assert_eq!(b.volume.nodes().last().unwrap().at, Beats(384.0));
+            assert_eq!(b.eq.low.value_at(Beats(223.0)), Decibels::SILENCE);
+            assert_eq!(b.eq.low.value_at(Beats(224.0)), Decibels::UNITY);
+        }
+    }
+
+    #[test]
     fn a_blend_rises_over_thirty_six_bars_and_eases_the_outgoing_track_to_its_end() {
         assert_eq!(BLEND_LEAD_BARS, 8);
         assert_eq!(BLEND_RISE_BARS, 28);
@@ -395,6 +427,7 @@ mod presets {
         // of 112 is not.
         let mut mix = Mix {
             tracks: vec![timed_track(64.0, 175.0, 300.0)],
+            ..Mix::default()
         };
         let edit = dermixen_core::Edit::InsertTrack {
             at: 1,
@@ -496,7 +529,10 @@ mod presets {
 
         // On the timeline the tempo is the outgoing track's until the shared
         // beat and the incoming track's from it.
-        let mix = Mix { tracks: vec![a, b] };
+        let mix = Mix {
+            tracks: vec![a, b],
+            ..Mix::default()
+        };
         let timeline = mix.timeline().unwrap();
         assert_eq!(timeline.curve.bpm_at_beat(Beats(895.9)), Bpm(138.0));
         assert_eq!(timeline.curve.bpm_at_beat(Beats(896.0)), Bpm(140.0));

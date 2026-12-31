@@ -51,7 +51,10 @@ fn two_tracks() -> Mix {
     let mut a = track("a", 16.0, 256.0);
     let mut b = track("b", 32.0, 512.0);
     beatmix(&mut a, &mut b, 8);
-    Mix { tracks: vec![a, b] }
+    Mix {
+        tracks: vec![a, b],
+        ..Mix::default()
+    }
 }
 
 fn node(at: f64, db: f64) -> EnvelopeNode {
@@ -181,7 +184,10 @@ fn moving_the_intro_anchor_takes_its_fade_along_and_leaves_the_body_alone() {
     let mut a = track("a", 16.0, 256.0);
     let mut b = track("b", 40.0, 512.0);
     beatmix(&mut a, &mut b, 8);
-    let mut mix = Mix { tracks: vec![a, b] };
+    let mut mix = Mix {
+        tracks: vec![a, b],
+        ..Mix::default()
+    };
     let b = &mut mix.tracks[1];
     for n in [
         node(7.75, -2.0),
@@ -260,7 +266,10 @@ fn moving_the_intro_anchor_takes_every_node_of_a_blend_along() {
     let mut a = track("a", 16.0, 256.0);
     let mut b = track("b", 40.0, 512.0);
     blend(&mut a, &mut b);
-    let mut mix = Mix { tracks: vec![a, b] };
+    let mut mix = Mix {
+        tracks: vec![a, b],
+        ..Mix::default()
+    };
     mix.tracks[1].volume.insert(node(300.0, -4.0)).unwrap();
     assert_eq!(
         beats(&mix.tracks[1].volume),
@@ -323,6 +332,7 @@ fn the_intro_window_stops_where_the_transition_out_begins() {
     // ahead of the outro anchor, so the transition out stays put.
     let mut mix = Mix {
         tracks: vec![track("e", 16.0, 40.0)],
+        ..Mix::default()
     };
     let e = &mut mix.tracks[0];
     for n in [node(30.0, -1.0), node(39.75, -2.0), node(50.0, -3.0)] {
@@ -688,7 +698,16 @@ fn the_master_tempo_control_writes_a_node_on_the_track_under_the_playhead() {
     assert_eq!(owner_of(&mix, Beats(256.0)), Some((1, Beats(32.0))));
     assert_eq!(owner_of(&mix, Beats(223.0)), Some((0, Beats(223.0))));
     assert_eq!(owner_of(&mix, Beats(-10.0)), Some((0, Beats(-10.0))));
-    assert_eq!(owner_of(&Mix { tracks: Vec::new() }, Beats(0.0)), None);
+    assert_eq!(
+        owner_of(
+            &Mix {
+                tracks: Vec::new(),
+                ..Mix::default()
+            },
+            Beats(0.0)
+        ),
+        None
+    );
     let curve = mix.timeline().unwrap().curve;
     assert_close(
         curve.bpm_at_beat(Beats(300.0)).0,
@@ -712,7 +731,10 @@ fn the_master_tempo_control_writes_a_node_on_the_track_under_the_playhead() {
     );
     assert_eq!(
         apply_edit(
-            &mut Mix { tracks: Vec::new() },
+            &mut Mix {
+                tracks: Vec::new(),
+                ..Mix::default()
+            },
             &Edit::SetTempoAt {
                 mix_beat: Beats(0.0),
                 bpm: Bpm(130.0),
@@ -805,7 +827,10 @@ fn changing_the_tempo_from_a_beat_pins_the_curve_and_ramps_over_one_beat() {
 
     assert_eq!(
         apply_edit(
-            &mut Mix { tracks: Vec::new() },
+            &mut Mix {
+                tracks: Vec::new(),
+                ..Mix::default()
+            },
             &Edit::ChangeTempoFrom {
                 mix_beat: Beats(0.0),
                 bpm: Bpm(130.0),

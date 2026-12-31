@@ -73,6 +73,7 @@ fn two_kicks() -> (Mix, Vec<Audio>) {
     (
         Mix {
             tracks: vec![track_a, track_b],
+            ..Mix::default()
         },
         vec![a, b],
     )
@@ -1161,6 +1162,7 @@ fn a_replacement_shorter_than_the_position_ends_the_transport() {
     });
     let shorter = Mix {
         tracks: vec![mix.tracks[0].clone()],
+        ..Mix::default()
     };
     let length = mix_length(&shorter);
     assert!(
@@ -1258,7 +1260,10 @@ fn starting_at_or_past_the_end_begins_ended_with_the_output_running() {
     assert_eq!(last.position, length);
     assert!(!frames_of(&pulls.lock().unwrap()).is_empty());
 
-    let empty = Mix { tracks: Vec::new() };
+    let empty = Mix {
+        tracks: Vec::new(),
+        ..Mix::default()
+    };
     let transport = Transport::start(
         empty,
         Samples::ZERO,
@@ -1431,6 +1436,7 @@ fn a_move_deep_into_a_track_costs_a_run_in_not_the_whole_track() {
     let audio = synth::kicks(Bpm(130.0), Seconds::ZERO, Seconds(60.0));
     let mix = Mix {
         tracks: vec![track(&audio, 130.0, 0.0, 48.0)],
+        ..Mix::default()
     };
     let whole = whole(&mix, std::slice::from_ref(&audio));
     let counters: Arc<Mutex<Vec<Arc<AtomicI64>>>> = Arc::new(Mutex::new(Vec::new()));
@@ -1518,6 +1524,7 @@ fn a_track_brought_up_at_a_handover_is_brought_up_from_a_run_in() {
     beatmix(&mut track_a, &mut track_b, 4);
     let mix = Mix {
         tracks: vec![track_a, track_b],
+        ..Mix::default()
     };
     let sources = vec![a, b];
     let counters: Arc<Mutex<Vec<Arc<AtomicI64>>>> = Arc::new(Mutex::new(Vec::new()));

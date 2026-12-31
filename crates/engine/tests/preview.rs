@@ -67,6 +67,7 @@ fn two_kicks(keylock: bool) -> (Mix, Vec<Audio>) {
     (
         Mix {
             tracks: vec![track_a, track_b],
+            ..Mix::default()
         },
         vec![a, b],
     )
@@ -252,6 +253,7 @@ fn one_long_track() -> (Mix, Vec<Audio>) {
     let audio = synth::white_noise(7, 0.5, Seconds(60.0));
     let mix = Mix {
         tracks: vec![track(&audio, 130.0, 0.0, 48.0, false)],
+        ..Mix::default()
     };
     (mix, vec![audio])
 }
@@ -271,6 +273,7 @@ fn long_pair() -> (Mix, Vec<Audio>) {
     (
         Mix {
             tracks: vec![track_a, track_b],
+            ..Mix::default()
         },
         vec![a, b],
     )
@@ -483,6 +486,7 @@ fn two_tones(keylock: bool) -> (Mix, Vec<Audio>) {
     (
         Mix {
             tracks: vec![track_a, track_b],
+            ..Mix::default()
         },
         vec![a, b],
     )

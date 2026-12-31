@@ -343,6 +343,7 @@ mod tests {
                 eq: EqEnvelopes::default(),
                 tempo: Vec::new(),
             }],
+            ..Mix::default()
         }
     }
 

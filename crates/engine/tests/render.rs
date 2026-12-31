@@ -95,6 +95,7 @@ fn sources_are_checked_against_the_document() {
     let audio = synth::sine(440.0, 0.5, Seconds(1.0));
     let mix = Mix {
         tracks: vec![track(&audio, 130.0, 0.0, 16.0, &[])],
+        ..Mix::default()
     };
     assert_eq!(
         render(&mix, &[], &mut resamplers()),
@@ -119,6 +120,7 @@ fn a_track_at_its_own_tempo_plays_through_unchanged_in_level_and_pitch() {
     let audio = synth::sine(440.0, 0.5, Seconds(3.0));
     let mix = Mix {
         tracks: vec![track(&audio, 130.0, 0.0, 16.0, &[])],
+        ..Mix::default()
     };
     let out = render(&mix, std::slice::from_ref(&audio), &mut resamplers()).unwrap();
     assert!(
@@ -146,6 +148,7 @@ fn the_volume_envelope_scales_the_track() {
     quiet.volume = envelope(&[(0.0, -6.0206)]);
     let mix = Mix {
         tracks: vec![quiet],
+        ..Mix::default()
     };
     let out = render(&mix, std::slice::from_ref(&audio), &mut resamplers()).unwrap();
     let expected = rms(&audio.frames[22_050..110_250]) / 2.0;
@@ -155,6 +158,7 @@ fn the_volume_envelope_scales_the_track() {
     silent.volume = envelope(&[(0.0, -90.0)]);
     let mix = Mix {
         tracks: vec![silent],
+        ..Mix::default()
     };
     let out = render(&mix, std::slice::from_ref(&audio), &mut resamplers()).unwrap();
     assert!(max_abs(&out.frames) < 1e-6);
@@ -171,6 +175,7 @@ fn the_gain_scales_the_track_on_top_of_its_volume_envelope() {
     leveled.gain = Decibels(-6.0206);
     let mix = Mix {
         tracks: vec![leveled],
+        ..Mix::default()
     };
     let out = render(&mix, std::slice::from_ref(&audio), &mut resamplers()).unwrap();
     assert!(close(
@@ -183,7 +188,10 @@ fn the_gain_scales_the_track_on_top_of_its_volume_envelope() {
     let mut both = track(&audio, 130.0, 0.0, 16.0, &[]);
     both.gain = Decibels(-6.0206);
     both.volume = envelope(&[(0.0, -6.0206)]);
-    let mix = Mix { tracks: vec![both] };
+    let mix = Mix {
+        tracks: vec![both],
+        ..Mix::default()
+    };
     let out = render(&mix, std::slice::from_ref(&audio), &mut resamplers()).unwrap();
     assert!(close(
         rms(&out.frames[middle.clone()]),
@@ -196,6 +204,7 @@ fn the_gain_scales_the_track_on_top_of_its_volume_envelope() {
     raised.gain = Decibels(6.0206);
     let mix = Mix {
         tracks: vec![raised],
+        ..Mix::default()
     };
     let out = render(&mix, std::slice::from_ref(&audio), &mut resamplers()).unwrap();
     assert!(close(rms(&out.frames[middle]), source_level * 2.0, 0.02));
@@ -212,6 +221,7 @@ fn the_volume_envelope_alone_decides_silence() {
     silent.gain = Decibels(20.0);
     let mix = Mix {
         tracks: vec![silent],
+        ..Mix::default()
     };
     let out = render(&mix, std::slice::from_ref(&audio), &mut resamplers()).unwrap();
     assert!(max_abs(&out.frames) < 1e-6);
@@ -225,6 +235,7 @@ fn a_fade_follows_the_envelope_beat_by_beat() {
     fading.volume = envelope(&[(16.0, 0.0), (48.0, -90.0)]);
     let mix = Mix {
         tracks: vec![fading],
+        ..Mix::default()
     };
     let out = render(&mix, std::slice::from_ref(&audio), &mut resamplers()).unwrap();
     let full = rms(&audio.frames[beat_span(bpm, 4.0, 12.0)]);
@@ -256,12 +267,14 @@ fn eq_envelopes_shape_each_band() {
     let bass = synth::sine(100.0, 0.5, Seconds(4.0));
     let flat = Mix {
         tracks: vec![track(&bass, 130.0, 0.0, 16.0, &[])],
+        ..Mix::default()
     };
     let reference = render(&flat, std::slice::from_ref(&bass), &mut resamplers()).unwrap();
     let mut killed = track(&bass, 130.0, 0.0, 16.0, &[]);
     killed.eq.low = envelope(&[(0.0, -90.0)]);
     let mix = Mix {
         tracks: vec![killed],
+        ..Mix::default()
     };
     let out = render(&mix, std::slice::from_ref(&bass), &mut resamplers()).unwrap();
     let drop = band_level_db(&out.frames, 0, 90.0, 110.0)
@@ -271,6 +284,7 @@ fn eq_envelopes_shape_each_band() {
     let tone = synth::sine(1000.0, 0.5, Seconds(4.0));
     let flat = Mix {
         tracks: vec![track(&tone, 130.0, 0.0, 16.0, &[])],
+        ..Mix::default()
     };
     let reference = render(&flat, std::slice::from_ref(&tone), &mut resamplers()).unwrap();
     let mut killed = track(&tone, 130.0, 0.0, 16.0, &[]);
@@ -278,6 +292,7 @@ fn eq_envelopes_shape_each_band() {
     killed.eq.high = envelope(&[(0.0, -90.0)]);
     let mix = Mix {
         tracks: vec![killed],
+        ..Mix::default()
     };
     let out = render(&mix, std::slice::from_ref(&tone), &mut resamplers()).unwrap();
     let change = band_level_db(&out.frames, 0, 950.0, 1050.0)
@@ -291,6 +306,7 @@ fn a_track_is_stretched_to_the_mix_tempo() {
     // The curve holds 143 BPM from the start, ten percent above the track's own 130.
     let mix = Mix {
         tracks: vec![track(&audio, 130.0, 0.0, 16.0, &[(0.0, 143.0)])],
+        ..Mix::default()
     };
     let out = render(&mix, std::slice::from_ref(&audio), &mut resamplers()).unwrap();
     let expected = (3.0_f64 / 1.1 * 44_100.0).round() as i64;
@@ -320,6 +336,7 @@ fn rendering_is_deterministic() {
     noisy.eq.high = envelope(&[(0.0, -6.0)]);
     let mix = Mix {
         tracks: vec![noisy],
+        ..Mix::default()
     };
     let first = render(&mix, std::slice::from_ref(&audio), &mut resamplers()).unwrap();
     let second = render(&mix, std::slice::from_ref(&audio), &mut resamplers()).unwrap();
@@ -347,6 +364,7 @@ fn two_kicks(seconds: f64, outro_a: f64, intro_b: f64, bars: u32) -> (Mix, Vec<A
     (
         Mix {
             tracks: vec![track_a, track_b],
+            ..Mix::default()
         },
         vec![a, b],
     )
@@ -643,7 +661,10 @@ mod streaming {
             let (before, after) = tracks.split_at_mut(i + 1);
             beatmix(&mut before[i], &mut after[0], 1);
         }
-        let mix = Mix { tracks };
+        let mix = Mix {
+            tracks,
+            ..Mix::default()
+        };
         let timeline = mix.timeline().unwrap();
         let opening = timeline.start();
         let entries: Vec<i64> = timeline
@@ -849,6 +870,7 @@ fn a_mix_no_document_may_hold_is_refused_before_anything_is_rendered() {
                 track(&audio, 120.0, 0.0, 2.0, &[(0.0, 120.0)]),
                 track(&audio, 120.0, 0.0, 4.0, &[]),
             ],
+            ..Mix::default()
         };
         damage(&mut mix);
         match render_within_five_seconds(mix, vec![audio.clone(), audio.clone()]) {
@@ -870,6 +892,7 @@ fn a_source_sample_that_is_not_a_number_does_not_reach_the_mix() {
             track(&hostile, 120.0, 0.0, 0.0, &[]),
             track(&clean, 120.0, 0.0, 4.0, &[]),
         ],
+        ..Mix::default()
     };
     let rendered = render(&mix, &[hostile, clean.clone()], &mut resamplers()).unwrap();
     assert!(

@@ -275,7 +275,10 @@ fn two_tracks() -> Mix {
     let mut a = track("a", 1, 200, 16.0, 256.0);
     let mut b = track("b", 20, 300, 32.0, 512.0);
     beatmix(&mut a, &mut b, 8);
-    Mix { tracks: vec![a, b] }
+    Mix {
+        tracks: vec![a, b],
+        ..Mix::default()
+    }
 }
 
 #[test]
@@ -1065,6 +1068,7 @@ fn tracks_already_in_the_mix_are_marked() {
             track("lsd", 1, 300, 32.0, 512.0),
             track("other", 9, 300, 32.0, 512.0),
         ],
+        ..Mix::default()
     };
     panel.set_mix(&mix);
     let in_mix: Vec<String> = panel

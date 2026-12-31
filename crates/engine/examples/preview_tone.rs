@@ -49,6 +49,7 @@ fn main() {
     };
     let mix = Mix {
         tracks: vec![track],
+        ..Mix::default()
     };
 
     let mut output = match CpalOutput::open(None) {

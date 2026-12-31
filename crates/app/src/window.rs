@@ -5322,6 +5322,7 @@ mod tests {
                 eq: dermixen_core::EqEnvelopes::default(),
                 tempo: Vec::new(),
             }],
+            ..Mix::default()
         }
     }
 

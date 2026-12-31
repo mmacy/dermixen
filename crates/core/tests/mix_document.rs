@@ -367,7 +367,10 @@ fn tracks() -> impl Strategy<Value = Track> {
 }
 
 fn mixes() -> impl Strategy<Value = Mix> {
-    prop::collection::vec(tracks(), 0..5).prop_map(|tracks| Mix { tracks })
+    prop::collection::vec(tracks(), 0..5).prop_map(|tracks| Mix {
+        tracks,
+        ..Mix::default()
+    })
 }
 
 proptest! {

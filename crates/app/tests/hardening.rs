@@ -66,6 +66,7 @@ fn a_mix(hash: ContentHash, path: &Path) -> Mix {
             eq: EqEnvelopes::default(),
             tempo: Vec::new(),
         }],
+        ..Mix::default()
     }
 }
 
@@ -132,6 +133,7 @@ fn a_track_the_pass_relinks_is_read_at_its_new_path_and_only_once() {
     // One file at two positions of the playlist is read once.
     let twice = Mix {
         tracks: vec![relinked.tracks[0].clone(), relinked.tracks[0].clone()],
+        ..Mix::default()
     };
     let mut fresh = HashSet::new();
     assert_eq!(to_be_read(&twice, &HashSet::new(), &mut fresh).len(), 1);

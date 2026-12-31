@@ -92,6 +92,10 @@ pub struct Track {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Mix {
+    /// The opening tempo, including audio before beat zero. An absent value
+    /// uses the first track's grid tempo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starting_bpm: Option<Bpm>,
     /// The tracks in playlist order.
     pub tracks: Vec<Track>,
 }
@@ -121,8 +125,8 @@ pub struct Timeline {
 
 /// The whole project file: the format version and the playlist.
 ///
-/// A [`Mix`] holds only the playlist, so reading and writing a file goes
-/// through this structure, which adds the `version` field and puts it first.
+/// Reading and writing a file goes through this structure, which adds the
+/// `version` field and puts it first.
 /// The type parameter lets the same field order serve both directions: the
 /// reader fills a `Document<Vec<Track>>`, and the writer borrows the mix's
 /// tracks as a `Document<&[Track]>` rather than copying them.
@@ -130,6 +134,8 @@ pub struct Timeline {
 #[serde(deny_unknown_fields)]
 struct Document<T> {
     version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    starting_bpm: Option<Bpm>,
     tracks: T,
 }
 
@@ -161,7 +167,7 @@ fn field_path(path: &serde_path_to_error::Path) -> String {
     field
 }
 
-/// Checks the two top-level fields, `version` and `tracks`, before any track
+/// Checks the required fields and the optional starting tempo before any track
 /// is read.
 ///
 /// These checks live here rather than with the reading of the whole document
@@ -204,6 +210,15 @@ fn check_shape(document: &serde_json::Value) -> Result<(), MixFileError> {
                 format!("must be the whole number {FORMAT_VERSION}, not {version}"),
             ));
         }
+    }
+    if fields
+        .get("starting_bpm")
+        .is_some_and(serde_json::Value::is_null)
+    {
+        return Err(named(
+            "starting_bpm",
+            "give a tempo or omit this field".to_owned(),
+        ));
     }
     if !fields.contains_key("tracks") {
         return Err(named(
@@ -487,6 +502,20 @@ impl Mix {
         Self::default()
     }
 
+    /// The explicit tempo of a mix with no further tempo changes.
+    pub fn fixed_bpm(&self) -> Option<Bpm> {
+        self.starting_bpm
+            .filter(|_| self.tracks.iter().all(|track| track.tempo.is_empty()))
+    }
+
+    /// Sets a constant playback tempo and removes the track tempo nodes.
+    pub fn set_fixed_bpm(&mut self, bpm: Bpm) {
+        self.starting_bpm = Some(bpm);
+        for track in &mut self.tracks {
+            track.tempo.clear();
+        }
+    }
+
     /// Reads a project file.
     ///
     /// The text must be a JSON object with a `version` of [`FORMAT_VERSION`]
@@ -519,6 +548,7 @@ impl Mix {
                 message: problem.into_inner().to_string(),
             })?;
         let mix = Mix {
+            starting_bpm: document.starting_bpm,
             tracks: document.tracks,
         };
         mix.check()?;
@@ -532,6 +562,9 @@ impl Mix {
     /// does. A mix that passes lays out without a panic, and its length from
     /// its first sample to its last is at most [`LONGEST_MIX`].
     pub fn check(&self) -> Result<(), MixFileError> {
+        if let Some(bpm) = self.starting_bpm {
+            check_tempo(|| "starting_bpm".to_owned(), bpm)?;
+        }
         for (index, track) in self.tracks.iter().enumerate() {
             check_track(index, track)?;
         }
@@ -591,6 +624,7 @@ impl Mix {
     pub fn to_json(&self) -> String {
         let document = Document {
             version: FORMAT_VERSION,
+            starting_bpm: self.starting_bpm,
             tracks: self.tracks.as_slice(),
         };
         let mut text = serde_json::to_string_pretty(&document)
@@ -605,17 +639,15 @@ impl Mix {
     /// placed so that its intro anchor falls on the mix beat of the previous
     /// track's outro anchor.
     ///
-    /// The tempo curve begins with a node at mix beat zero holding the first
-    /// track's original tempo, which is how the first track sets the starting
-    /// tempo, and then gathers every track's own tempo nodes, placed the same
-    /// way as the tracks and sorted by mix beat. Nodes that land on the same
-    /// mix beat keep playlist order, with the starting node first. A mix with
-    /// no tempo nodes of its own therefore plays at the first track's original
-    /// tempo throughout.
+    /// The tempo curve begins at mix beat zero with [`Mix::starting_bpm`]
+    /// or the first track's original tempo. The curve also includes every
+    /// track's own tempo nodes, sorted by mix beat. Nodes at the same beat
+    /// keep playlist order, with the starting node first. A mix with no
+    /// tempo nodes of its own plays at the starting tempo throughout.
     ///
     /// # Panics
     ///
-    /// Panics if a track's tempo, or the tempo of one of its tempo nodes, is
+    /// Panics if the starting tempo, a grid tempo or a tempo node's tempo is
     /// not a positive finite number, or if an anchor or a tempo node's beat is
     /// not a finite number, or if the running sum of anchors reaches a number
     /// that is not finite. [`Mix::check`] refuses a mix that holds any of
@@ -630,11 +662,9 @@ impl Mix {
     /// tracks before the sum lost a beat.
     pub fn timeline(&self) -> Option<Timeline> {
         let first = self.tracks.first()?;
-        // The starting node is what makes the first track set the tempo the
-        // mix opens at. It is not written in the file.
         let mut nodes = vec![TempoNode {
             at: Beats::ZERO,
-            bpm: first.grid.bpm,
+            bpm: self.starting_bpm.unwrap_or(first.grid.bpm),
         }];
         let mut placed = Vec::with_capacity(self.tracks.len());
         let mut origin = Beats::ZERO;
@@ -659,7 +689,7 @@ impl Mix {
                 TempoNode {
                     // The curve begins at mix beat zero, so a node that lands
                     // before the mix begins is heard at mix beat zero: the mix
-                    // opens at the first track's tempo and takes that node's
+                    // opens at its starting tempo and takes that node's
                     // tempo at beat zero. Only a beat that is a finite number
                     // is moved; a beat that is not finite passes through, so
                     // that TempoCurve::new refuses it rather than this
@@ -741,6 +771,52 @@ mod tests {
     }
 
     #[test]
+    fn a_fixed_tempo_applies_to_the_lead_in_and_survives_edits() {
+        use crate::{Edit, Preset, apply_edit};
+        let mut mix = Mix::new();
+        mix.set_fixed_bpm(Bpm(105.55));
+        for at in 0..2 {
+            let mut track = a_track();
+            track.grid.first_beat = Samples(4410);
+            apply_edit(
+                &mut mix,
+                &Edit::InsertTrack {
+                    at,
+                    track: Box::new(track),
+                    preset: Preset::Beatmix { bars: 8 },
+                },
+            )
+            .unwrap();
+        }
+        let mut mix = Mix::from_json(&mix.checked_json().unwrap()).unwrap();
+        assert_eq!(mix.fixed_bpm(), Some(Bpm(105.55)));
+        let layout = mix.timeline().unwrap();
+        assert_eq!(layout.curve.bpm_at_beat(Beats(-1.0)), Bpm(105.55));
+        assert_eq!(layout.curve.nodes().len(), 1);
+        apply_edit(
+            &mut mix,
+            &Edit::SetTempoAt {
+                mix_beat: Beats(48.0),
+                bpm: Bpm(112.0),
+            },
+        )
+        .unwrap();
+        assert_eq!(mix.fixed_bpm(), None);
+        let curve = mix.timeline().unwrap().curve;
+        assert_eq!(curve.bpm_at_beat(Beats(48.0)), Bpm(112.0));
+        assert_eq!(curve.bpm_at_beat(Beats::ZERO), Bpm(105.55));
+    }
+
+    #[test]
+    fn a_file_can_omit_the_starting_tempo_but_cannot_give_an_invalid_one() {
+        assert!(!Mix::new().to_json().contains("starting_bpm"));
+        for value in ["null", "19", "1000", "-2"] {
+            let text = format!(r#"{{"version":1,"starting_bpm":{value},"tracks":[]}}"#);
+            assert_eq!(Mix::from_json(&text).unwrap_err().field, "starting_bpm");
+        }
+    }
+
+    #[test]
     fn a_file_without_a_tracks_list_names_the_tracks_field() {
         let problem = Mix::from_json("{\"version\": 1}").unwrap_err();
         assert_eq!(problem.field, "tracks");
@@ -768,6 +844,7 @@ mod tests {
         }];
         let timeline = Mix {
             tracks: vec![track],
+            ..Mix::default()
         }
         .timeline()
         .unwrap();
@@ -794,6 +871,7 @@ mod tests {
         }];
         let mix = Mix {
             tracks: vec![track],
+            ..Mix::default()
         };
         mix.timeline();
     }
@@ -809,6 +887,7 @@ mod tests {
         }];
         let mix = Mix {
             tracks: vec![a_track(), second],
+            ..Mix::default()
         };
         mix.timeline();
     }

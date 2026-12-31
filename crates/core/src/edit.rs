@@ -615,6 +615,7 @@ fn insert_track(mix: &mut Mix, at: usize, track: &Track, preset: Preset) -> Resu
         fits_between_the_anchors(track, length)?;
     }
 
+    let fixed = mix.fixed_bpm();
     // Whatever joined the neighbors comes off both of them before the two
     // new transitions go on.
     if at > 0 {
@@ -637,6 +638,9 @@ fn insert_track(mix: &mut Mix, at: usize, track: &Track, preset: Preset) -> Resu
             .last_mut()
             .expect("the track just inserted is the last of this half");
         apply_preset(preset, outgoing, &mut later[0]);
+    }
+    if let Some(bpm) = fixed {
+        mix.set_fixed_bpm(bpm);
     }
     let last = mix.tracks.len() - 1;
     for index in at.saturating_sub(1)..=(at + 1).min(last) {
@@ -1012,7 +1016,9 @@ pub fn clear_incoming(track: &mut Track) {
 pub fn span_of(preset: Preset) -> Beats {
     match preset {
         Preset::Blend => Beats::from_bars(f64::from(BLEND_RISE_BARS)),
-        Preset::Beatmix { bars } | Preset::BassSwap { bars } => Beats::from_bars(f64::from(bars)),
+        Preset::CustomBlend { bars, .. } | Preset::Beatmix { bars } | Preset::BassSwap { bars } => {
+            Beats::from_bars(f64::from(bars))
+        }
         Preset::Cut => QUARTER_BEAT,
     }
 }

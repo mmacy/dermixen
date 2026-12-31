@@ -1227,6 +1227,7 @@ mod tests {
         beatmix(&mut outgoing, &mut incoming, 4);
         Mix {
             tracks: vec![outgoing, incoming],
+            ..Mix::default()
         }
     }
 

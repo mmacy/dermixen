@@ -283,6 +283,21 @@ enum MixCommand {
         /// The length of the transition in bars, for beatmix and bass-swap. It moves the analyzed outro anchor for every preset.
         #[arg(long, default_value_t = dermixen_core::DEFAULT_BARS)]
         bars: u32,
+        /// Rise from the intro anchor to unity over this many bars with the blend preset.
+        #[arg(long, value_name = "N")]
+        blend_bars: Option<u32>,
+        /// Exchange lows this many beats after entry. Defaults to halfway through the rise.
+        #[arg(long, requires = "blend_bars", value_name = "N")]
+        swap_beats: Option<u32>,
+        /// Reach silence on the outgoing track this many beats after entry. Defaults to the end of the rise.
+        #[arg(long, requires = "blend_bars", value_name = "N")]
+        fade_beats: Option<u32>,
+        /// Keep incoming mids at -9 dB until the exchange, then restore them over the rest of the rise.
+        #[arg(long, requires = "blend_bars")]
+        hold_mids: bool,
+        /// Replace the whole mix tempo curve with a constant playback tempo.
+        #[arg(long, value_name = "BPM")]
+        fixed_bpm: Option<f64>,
         /// The intro anchor, as a whole beat of the track. From analysis if omitted.
         #[arg(long, value_name = "BEAT")]
         intro: Option<f64>,
@@ -356,6 +371,16 @@ enum MixCommand {
         /// The whole beat of the track to put its outro anchor on.
         #[arg(long, value_name = "BEAT")]
         outro: Option<f64>,
+        /// Print the mix's timeline as one JSON object instead of text.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Replace the mix tempo curve with a constant playback tempo, preserving source grids.
+    SetTempo {
+        /// The mix document.
+        mix: PathBuf,
+        /// The playback tempo in beats per minute.
+        bpm: f64,
         /// Print the mix's timeline as one JSON object instead of text.
         #[arg(long)]
         json: bool,
@@ -563,6 +588,11 @@ fn run(command: Command) -> Result<(), String> {
                 position,
                 preset,
                 bars,
+                blend_bars,
+                swap_beats,
+                fade_beats,
+                hold_mids,
+                fixed_bpm,
                 intro,
                 outro,
                 bpm,
@@ -577,6 +607,11 @@ fn run(command: Command) -> Result<(), String> {
                 position,
                 preset: &preset,
                 bars,
+                blend_bars,
+                swap_beats,
+                fade_beats,
+                hold_mids,
+                fixed_bpm,
                 intro,
                 outro,
                 given: Given { bpm, first_beat },
@@ -611,6 +646,7 @@ fn run(command: Command) -> Result<(), String> {
                 outro,
                 json,
             } => document::move_anchor(&mix, track, intro, outro, json),
+            MixCommand::SetTempo { mix, bpm, json } => document::set_tempo(&mix, bpm, json),
             MixCommand::SetGain {
                 mix,
                 track,

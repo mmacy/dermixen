@@ -640,7 +640,7 @@ impl LibraryPanel {
         let record = &self.records[*self.shown.get(row)?];
         let bars = match preset {
             Preset::Beatmix { bars } | Preset::BassSwap { bars } => bars,
-            Preset::Blend | Preset::Cut => DEFAULT_BARS,
+            Preset::Blend | Preset::CustomBlend { .. } | Preset::Cut => DEFAULT_BARS,
         };
         let track = Track {
             path: record.path.clone(),
