@@ -70,7 +70,6 @@ fn fixture(dir: &Path, keylock: bool) -> Mix {
 }
 
 #[test]
-#[ignore = "solo renders"]
 fn a_solo_matches_the_same_span_of_a_mix_with_its_neighbor_muted() {
     for keylock in [true, false] {
         let temp = tempfile::tempdir().unwrap();
@@ -137,7 +136,6 @@ fn a_solo_matches_the_same_span_of_a_mix_with_its_neighbor_muted() {
 }
 
 #[test]
-#[ignore = "solo renders"]
 fn a_batch_numbers_solos_and_refuses_to_reuse_the_output_directory() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
