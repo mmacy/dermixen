@@ -17,7 +17,7 @@ fn read(dir: &Path) -> Mix {
 fn the_rise_starts_at_the_given_beat_and_leaves_the_previous_transition_alone() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    let audio = synth::silence(Seconds(210.0));
+    let audio = synth::kicks(Bpm(120.0), Seconds::ZERO, Seconds(210.0));
     write_wav(&dir.join("a.wav"), &audio, WavDepth::Int16).unwrap();
     ok(&dermixen(dir, &[], &["mix", "new", "set.dmx"]));
     for outro in ["160", "208"] {
