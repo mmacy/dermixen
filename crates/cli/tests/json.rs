@@ -458,3 +458,24 @@ fn centered_clips_stop_at_the_mix_edges_and_reject_invalid_requests() {
         shown["cue"]["seconds"]
     );
 }
+
+#[test]
+fn a_solo_loads_only_the_requested_track_and_a_batch_loads_each_track_once() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    two_track_mix(dir);
+    let out = dermixen(dir, &[], &["render", "set.dmx", "all", "--solos", "--json"]);
+    fits(&json(&out), "render");
+    assert_eq!(common::stderr(&out).matches("decoding track ").count(), 2);
+    std::fs::rename(dir.join("a.wav"), dir.join("away.wav")).unwrap();
+    let solo = dermixen(
+        dir,
+        &[],
+        &["render", "set.dmx", "one.wav", "--solo", "2", "--json"],
+    );
+    fits(&json(&solo), "render");
+    assert_eq!(common::stderr(&solo).matches("decoding track ").count(), 1);
+    let missing = dermixen(dir, &[], &["render", "set.dmx", "next", "--solos"]);
+    assert!(fails(&missing).contains("a.wav"));
+    assert!(!dir.join("next").exists());
+}

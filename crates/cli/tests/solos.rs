@@ -177,3 +177,33 @@ fn a_batch_numbers_solos_and_refuses_to_reuse_the_output_directory() {
         assert_eq!(fs::read(dir.join(target)).unwrap(), before);
     }
 }
+
+#[test]
+fn batch_skips_a_muted_track_and_preserves_track_numbers() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let mut mix = fixture(dir, false);
+    mix.tracks[0].volume = volume(&[(0.0, -90.0)]);
+    fs::write(dir.join("set.dmx"), mix.to_json()).unwrap();
+    let batch = json(&dermixen(
+        dir,
+        &[],
+        &["render", "set.dmx", "solos", "--solos", "--json"],
+    ));
+    assert_eq!(batch["solos"].as_array().unwrap().len(), 1);
+    assert_eq!(batch["solos"][0]["position"], 2);
+    assert!(!dir.join("solos/01.wav").exists());
+    for flags in [
+        &["--solo", "0"][..],
+        &["--solo", "1"],
+        &["--solo", "3"],
+        &["--solo", "2", "--solos"],
+        &["--solo", "2", "--for", "1"],
+        &["--solos", "--handover", "2"],
+    ] {
+        let mut args = vec!["render", "set.dmx", "bad"];
+        args.extend_from_slice(flags);
+        assert!(!dermixen(dir, &[], &args).status.success());
+        assert!(!dir.join("bad").exists());
+    }
+}

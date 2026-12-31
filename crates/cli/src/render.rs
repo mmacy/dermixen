@@ -2,6 +2,8 @@
 //! one continuous audio file: a 16-bit WAV, or, when the output name ends
 //! in `.mp3` in either case, a 320 kbps constant bit rate MP3.
 
+mod solo;
+
 use std::ops::Range;
 use std::path::Path;
 
@@ -560,6 +562,10 @@ pub struct Args<'a> {
     pub mix: &'a Path,
     /// The file to write.
     pub out: &'a Path,
+    /// The playlist position of a single audition.
+    pub solo: Option<usize>,
+    /// Write a batch of numbered auditions to a new directory.
+    pub solos: bool,
     /// Where to start, when `--from` was given.
     pub from: Option<&'a str>,
     /// How much to render, when `--for` was given.
@@ -589,6 +595,9 @@ pub fn run(args: &Args<'_>) -> Result<(), String> {
     let span = SpanRequest::read(args.from, args.length)?;
     let document = crate::document::read(mix)?;
     refuse_the_mix_and_its_tracks(out, mix, &document)?;
+    if args.solo.is_some() || args.solos {
+        return solo::run(args, document);
+    }
     let handover = args
         .handover
         .map(|into_track| handover_clip(mix, &document, into_track, &args.window, span.length))
@@ -605,6 +614,36 @@ pub fn run(args: &Args<'_>) -> Result<(), String> {
     refuse_a_mix_too_long_for_a_wav(out, span_frames(&span, total))?;
     check_hashes(&document.tracks, mix)?;
 
+    let length = write_audio(&document, out, span, None)?;
+    let seconds = length.to_seconds();
+    if json {
+        print_json(&Written {
+            path: out.display().to_string(),
+            length_samples: length.0,
+            length_seconds: seconds.0,
+            handover: handover.as_ref().map(Handover::times),
+        });
+    } else {
+        say!(
+            "wrote {}: {} long, {} samples",
+            out.display(),
+            length_text(seconds),
+            length.0
+        );
+        if let Some(clip) = &handover {
+            say!("{}", clip.line());
+        }
+    }
+    Ok(())
+}
+
+/// Finish one file in a temporary location before replacing the destination.
+fn write_audio(
+    document: &Mix,
+    out: &Path,
+    span: Range<Samples>,
+    solo: Option<usize>,
+) -> Result<Samples, String> {
     let writing = writing_to(out)?;
     let mut file = Output::create(&writing, out)?;
 
@@ -626,14 +665,25 @@ pub fn run(args: &Args<'_>) -> Result<(), String> {
         }
     };
 
-    let rendered = render_range(
-        &document,
-        span,
-        &mut load,
-        &mut stretch,
-        &mut sink,
-        &mut progress,
-    );
+    let rendered = match solo {
+        Some(index) => dermixen_engine::render_solo(
+            document,
+            index,
+            span,
+            &mut load,
+            &mut stretch,
+            &mut sink,
+            &mut progress,
+        ),
+        None => render_range(
+            document,
+            span,
+            &mut load,
+            &mut stretch,
+            &mut sink,
+            &mut progress,
+        ),
+    };
     // The temporary file is removed when `writing` is dropped, so every way
     // out from here on leaves nothing behind unless the commit has run.
     let length = rendered.map_err(|problem| problem.to_string())?;
@@ -642,26 +692,7 @@ pub fn run(args: &Args<'_>) -> Result<(), String> {
         .commit()
         .map_err(|problem| format!("cannot write {}: {problem}", out.display()))?;
 
-    let seconds = length.to_seconds();
-    if json {
-        print_json(&Written {
-            path: out.display().to_string(),
-            length_samples: length.0,
-            length_seconds: seconds.0,
-            handover: handover.as_ref().map(Handover::times),
-        });
-    } else {
-        say!(
-            "wrote {}: {} long, {} samples",
-            out.display(),
-            length_text(seconds),
-            length.0
-        );
-        if let Some(clip) = &handover {
-            say!("{}", clip.line());
-        }
-    }
-    Ok(())
+    Ok(length)
 }
 
 #[cfg(test)]

@@ -103,8 +103,14 @@ enum Command {
     Render {
         /// The mix document.
         mix: PathBuf,
-        /// The file to write: a 16-bit WAV file, or an MP3 when the name ends in .mp3.
+        /// Output WAV or MP3 file, or a new directory with --solos.
         out: PathBuf,
+        /// Hear one track at mix speed without its volume or EQ automation, counting from one.
+        #[arg(long, value_name = "N", conflicts_with_all = ["solos", "from", "length", "handover"])]
+        solo: Option<usize>,
+        /// Write a numbered WAV file for each audible track in a new directory.
+        #[arg(long, conflicts_with_all = ["from", "length", "handover"])]
+        solos: bool,
         /// Where to start, counted from the start of the mix, as minutes and seconds such as 7:30 or as seconds. The start of the mix if omitted.
         #[arg(long, value_name = "TIME")]
         from: Option<String>,
@@ -619,6 +625,8 @@ fn run(command: Command) -> Result<(), String> {
             } => relink::run(&mix, &under, library.library.as_deref(), json),
         },
         Command::Render {
+            solo,
+            solos,
             mix,
             out,
             from,
@@ -627,6 +635,8 @@ fn run(command: Command) -> Result<(), String> {
             window,
             json,
         } => render::run(&render::Args {
+            solo,
+            solos,
             mix: &mix,
             out: &out,
             from: from.as_deref(),
