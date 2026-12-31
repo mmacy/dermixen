@@ -46,6 +46,9 @@ struct HandoverTimes {
     anchor_seconds: f64,
     /// Where the outgoing track's last sample is heard, counted the same way.
     outgoing_end_seconds: f64,
+    /// Where the requested beat falls, counted from the start of the clip.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    center_seconds: Option<f64>,
 }
 
 /// How much of the mix the clip keeps on either side of the handover: a
@@ -58,10 +61,7 @@ const MARGIN: Seconds = Seconds(60.0);
 ///
 /// The span is on the clock `mix show` reports, which counts from the mix's
 /// first sample. The three moments are counted from the start of the clip
-/// instead. A moment that falls before the mix's first sample is reported as
-/// the start of the clip. That can happen to the rise alone, when the
-/// incoming track is the first track to sound, and there is nothing to hear
-/// before the mix's first sample anyway.
+/// instead. A moment before the start of the clip reads as zero.
 struct Handover {
     /// The track the handover goes into, counting from one.
     into_track: usize,
@@ -75,6 +75,8 @@ struct Handover {
     anchor: Seconds,
     /// Where the outgoing track's last sample is heard.
     outgoing_end: Seconds,
+    /// Where the requested beat falls in a centered clip.
+    center: Option<Seconds>,
 }
 
 impl Handover {
@@ -87,11 +89,19 @@ impl Handover {
             rise_seconds: self.rise.0,
             anchor_seconds: self.anchor.0,
             outgoing_end_seconds: self.outgoing_end.0,
+            center_seconds: self.center.map(|at| at.0),
         }
     }
 
     /// The sentence a person reads after the line naming the file written.
     fn line(&self) -> String {
+        if let Some(center) = self.center {
+            return format!(
+                "the selected beat of track {} falls at {} in the clip",
+                self.into_track,
+                length_text(center)
+            );
+        }
         format!(
             "the handover into track {}, counted from the start of the clip: the rise begins at {}, the anchors meet at {}, and track {} ends at {}",
             self.into_track,
@@ -103,24 +113,40 @@ impl Handover {
     }
 }
 
-/// Works out the clip around the handover into track `into_track`, counting
-/// from one.
-///
-/// The three moments come from the document's timeline the way `mix show`
-/// works out each track's start and end. The rise begins where the incoming
-/// track's volume envelope begins, at its first node: thirty-two beats before
-/// the intro anchor for the blend, at the anchor for a beatmix or a bass
-/// swap, and a quarter beat before it for a cut. A track whose envelope has
-/// no node before its intro anchor rises at the anchor. The two anchors meet
-/// at the incoming track's intro anchor, and the outgoing track ends at its
-/// last sample. The clip runs from [`MARGIN`] before the rise to [`MARGIN`]
-/// after the outgoing track's end, cut off at either end of the mix.
-///
-/// Track 1 is refused, because the handover into a track is the one that
-/// leads into it from the track before, and no track comes before the first
-/// one. A number the playlist does not have is refused as `mix move-anchor`
-/// refuses one.
-fn handover_clip(mix: &Path, document: &Mix, into_track: usize) -> Result<Handover, String> {
+/// Options for following a fade or centering a clip on an incoming beat.
+#[derive(Debug, clap::Args)]
+pub struct Window {
+    /// Follow the incoming rise and outgoing fade at the silence threshold.
+    #[arg(long, requires = "handover", conflicts_with = "center_beat")]
+    audible: bool,
+    /// Context before the audible rise, in seconds or minutes and seconds. Defaults to one minute.
+    #[arg(long, requires = "audible", value_name = "TIME")]
+    before: Option<String>,
+    /// Context after the audible fade, in seconds or minutes and seconds. Defaults to one minute.
+    #[arg(long, requires = "audible", value_name = "TIME")]
+    after: Option<String>,
+    /// Center the clip on this local beat of the incoming track. Give the clip length with --for.
+    #[arg(long, requires_all = ["handover", "length"], allow_negative_numbers = true, value_name = "BEAT")]
+    center_beat: Option<f64>,
+}
+
+fn context(option: &str, value: Option<&str>) -> Result<Seconds, String> {
+    match value {
+        Some(text) => crate::library::time_value(option, text, text),
+        None => Ok(MARGIN),
+    }
+}
+
+/// By default the rise begins at the earlier of the intro anchor and the
+/// first volume node, and the outgoing file plays to its last sample.
+/// An audible handover uses the same volume crossings as `mix show`.
+fn handover_clip(
+    mix: &Path,
+    document: &Mix,
+    into_track: usize,
+    window: &Window,
+    length: Option<Seconds>,
+) -> Result<Handover, String> {
     let held = document.tracks.len();
     if into_track < 1 || into_track > held {
         return Err(crate::document::no_such_track(mix, into_track, held));
@@ -152,11 +178,47 @@ fn handover_clip(mix: &Path, document: &Mix, into_track: usize) -> Result<Handov
         &timeline.curve,
         incoming.grid.time_of(incoming.anchors.intro),
     ) - opening;
-    let outgoing_end = placed_outgoing.end(&timeline.curve) - opening;
+    let (rise, outgoing_end) = if window.audible {
+        let audible = |index: usize| {
+            crate::timing::audible_range(&timeline, index, &document.tracks[index], opening)
+                .ok_or_else(|| format!("track {} has no audible interval", index + 1))
+        };
+        let rise = audible(into_track - 1)?.start;
+        let end = audible(into_track - 2)?.end;
+        if rise >= end {
+            return Err(format!(
+                "there is no audible overlap into track {into_track}"
+            ));
+        }
+        (rise.to_seconds(), end.to_seconds())
+    } else {
+        (rise, placed_outgoing.end(&timeline.curve) - opening)
+    };
 
-    let from = Seconds((rise.0 - MARGIN.0).max(0.0));
-    let until = Seconds((outgoing_end.0 + MARGIN.0).min(mix_length.0));
-    if until.0 <= from.0 {
+    let center = window
+        .center_beat
+        .map(|beat| crate::timing::cue_time(&timeline, into_track - 1, beat, "--center-beat"))
+        .transpose()?;
+    let (from, until) = match (center, length) {
+        (Some(at), Some(duration)) => {
+            let frames = duration.to_samples().0;
+            let start = at.to_samples().0 - frames / 2;
+            let end = start.saturating_add(frames);
+            (
+                Samples(start.max(0)).to_seconds(),
+                Samples(end.min(mix_length.to_samples().0)).to_seconds(),
+            )
+        }
+        (None, None) => {
+            let before = context("--before", window.before.as_deref())?;
+            let after = context("--after", window.after.as_deref())?;
+            let start = Seconds((rise.0 - before.0).max(0.0));
+            let end = Seconds((outgoing_end.0 + after.0).min(mix_length.0));
+            (start, end)
+        }
+        _ => return Err("with --handover, give --center-beat and --for together".to_owned()),
+    };
+    if until.to_samples() <= from.to_samples() {
         return Err(format!(
             "the handover into track {into_track} of {} covers none of the mix: the clip would start at {} and end at {}",
             mix.display(),
@@ -172,6 +234,7 @@ fn handover_clip(mix: &Path, document: &Mix, into_track: usize) -> Result<Handov
         rise: within(rise),
         anchor: within(anchor),
         outgoing_end: within(outgoing_end),
+        center: center.map(within),
     })
 }
 
@@ -503,6 +566,8 @@ pub struct Args<'a> {
     pub length: Option<&'a str>,
     /// The track to render the handover into, when `--handover` was given.
     pub handover: Option<usize>,
+    /// How to select the handover clip.
+    pub window: Window,
     /// Whether to print one JSON object instead of text.
     pub json: bool,
 }
@@ -517,11 +582,8 @@ pub struct Args<'a> {
 /// leaves no file where the output was asked for and no temporary file
 /// either.
 ///
-/// `--handover N` gives the span instead of `--from` and `--for`, and clap
-/// refuses a command line that has `--handover` and either of the other two.
-/// The span is then the clip around the handover into track `N` that
-/// [`handover_clip`] works out, and the render goes on from there as it does
-/// for a span given by hand.
+/// With `--handover N`, [`handover_clip`] chooses the span around the
+/// transition into track `N`.
 pub fn run(args: &Args<'_>) -> Result<(), String> {
     let (mix, out, json) = (args.mix, args.out, args.json);
     let span = SpanRequest::read(args.from, args.length)?;
@@ -529,7 +591,7 @@ pub fn run(args: &Args<'_>) -> Result<(), String> {
     refuse_the_mix_and_its_tracks(out, mix, &document)?;
     let handover = args
         .handover
-        .map(|into_track| handover_clip(mix, &document, into_track))
+        .map(|into_track| handover_clip(mix, &document, into_track, &args.window, span.length))
         .transpose()?;
     let span = match &handover {
         Some(clip) => SpanRequest {
