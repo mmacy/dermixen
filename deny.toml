@@ -49,6 +49,9 @@ ignore = [
     { id = "RUSTSEC-2026-0194", reason = "dermixen-app depends on eframe, whose Linux accessibility support depends on zbus_xml through zbus-lockstep and atspi-common. The defect this advisory describes is in quick-xml 0.38, and zbus_xml requires quick-xml ^0.38." },
     { id = "RUSTSEC-2026-0195", reason = "dermixen-app depends on eframe, whose Linux accessibility support depends on zbus_xml through zbus-lockstep and atspi-common. The defect this advisory describes is in quick-xml 0.38, and zbus_xml requires quick-xml ^0.38." },
     { id = "RUSTSEC-2026-0192", reason = "dermixen-app depends on eframe, which depends on winit, which depends on sctk-adwaita, which depends on ab_glyph, which depends on owned_ttf_parser, which depends on ttf-parser. The author of ttf-parser has stated that ttf-parser is unmaintained." },
+    { id = "RUSTSEC-2026-0370", reason = "AccessKit and AT-SPI require zbus 5 for Linux accessibility. Remove this entry when they migrate to zbus 6 and drop the standalone zvariant crate." },
+    { id = "RUSTSEC-2026-0371", reason = "AccessKit and AT-SPI require zbus 5 for Linux accessibility. Remove this entry when they migrate to zbus 6 and drop the standalone zbus_names crate." },
+    { id = "RUSTSEC-2026-0372", reason = "AccessKit and AT-SPI require zbus 5 for Linux accessibility. Remove this entry when they migrate to zbus 6 and drop zvariant_derive through zvariant." },
 ]
 
 [bans]
