@@ -135,7 +135,7 @@ fn a_constant_mix_tempo_changes_the_pitch_of_each_unlocked_track() {
     ok(&dermixen(dir, &[], &["render", "set.dmx", "mix.wav"]));
     let rendered = decode(&dir.join("mix.wav")).unwrap();
     for (start, hz, bpm) in [(1, 440.0, 120.0), (11, 660.0, 150.0)] {
-        let crossings = rendered.frames[start * 44100..(start + 1) * 44100]
+        let crossings = rendered.audio.frames[start * 44100..(start + 1) * 44100]
             .windows(2)
             .filter(|pair| pair[0][0] < 0.0 && pair[1][0] >= 0.0)
             .count();
