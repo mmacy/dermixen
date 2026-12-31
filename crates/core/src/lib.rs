@@ -29,8 +29,8 @@ pub use envelope::{Envelope, EnvelopeError, EnvelopeNode};
 pub use hash::{ContentHash, ContentHashParseError};
 pub use leveling::{TARGET_LOUDNESS, TRUE_PEAK_CEILING, leveling_gain};
 pub use mix::{
-    EqEnvelopes, FORMAT_VERSION, LONGEST_MIX, LONGEST_TRACK, MAX_BEAT, Mix, MixFileError, Timeline,
-    Track,
+    CustomBlend, EqEnvelopes, FORMAT_VERSION, LONGEST_MIX, LONGEST_TRACK, MAX_BEAT, Mix,
+    MixFileError, Timeline, Track,
 };
 pub use settings::{
     DEFAULT_GRID_STRIP_COLLAPSED, DEFAULT_LIBRARY_COLLAPSED, DEFAULT_LIBRARY_FILE,

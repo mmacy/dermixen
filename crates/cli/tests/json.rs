@@ -479,3 +479,60 @@ fn a_solo_loads_only_the_requested_track_and_a_batch_loads_each_track_once() {
     assert!(fails(&missing).contains("a.wav"));
     assert!(!dir.join("next").exists());
 }
+
+#[test]
+fn setting_the_playback_tempo_preserves_the_grid_and_refuses_bad_options() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    kicks_file(dir, "a.wav", 130.0, 0.5);
+    ok(&dermixen(dir, &[], &["mix", "new", "set.dmx"]));
+    let report = json(&dermixen(
+        dir,
+        &[],
+        &[
+            "mix",
+            "add",
+            "set.dmx",
+            "a.wav",
+            "--fixed-bpm",
+            "105.55",
+            "--bpm",
+            "130",
+            "--first-beat",
+            "0.5",
+            "--json",
+        ],
+    ));
+    fits(&report, "mix_show");
+    assert_eq!(report["fixed_bpm"], 105.55);
+    assert_eq!(report["tracks"][0]["grid"]["bpm"], 130.0);
+    assert_eq!(report["tracks"][0]["grid"]["first_beat_sample"], 22_050);
+    let report = json(&dermixen(
+        dir,
+        &[],
+        &["mix", "set-tempo", "set.dmx", "120", "--json"],
+    ));
+    fits(&report, "mix_show");
+    assert_eq!(report["fixed_bpm"], 120.0);
+    let path = dir.join("set.dmx");
+    let before = std::fs::read(&path).unwrap();
+    for options in [
+        &["--fixed-bpm", "NaN"][..],
+        &["--blend-bars", "0"],
+        &["--blend-bars", "4294967295"],
+        &["--blend-bars", "4", "--swap-beats", "16"],
+        &["--blend-bars", "4", "--fade-beats", "8"],
+        &["--blend-bars", "4", "--preset", "cut"],
+    ] {
+        let mut args = vec!["mix", "add", "set.dmx", "a.wav"];
+        args.extend_from_slice(options);
+        fails(&dermixen(dir, &[], &args));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+    fails(&dermixen(
+        dir,
+        &[],
+        &["mix", "set-tempo", "set.dmx", "1000"],
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}

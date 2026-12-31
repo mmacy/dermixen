@@ -35,6 +35,7 @@ fn fixture(dir: &Path, keylock: bool) -> Mix {
         let audio = synth::sine(frequency, 0.2, duration);
         write_wav(&path, &audio, WavDepth::Int16).unwrap();
         Track {
+            custom_blend: None,
             hash: hash_file(&path).unwrap(),
             path,
             length: duration.to_samples(),

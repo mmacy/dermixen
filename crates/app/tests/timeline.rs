@@ -26,6 +26,7 @@ use dermixen_media::{Audio, Overview};
 
 fn track(name: &str, byte: u8, seconds: i64, intro: f64, outro: f64) -> Track {
     Track {
+        custom_blend: None,
         path: PathBuf::from(name),
         hash: ContentHash([byte; 32]),
         length: Samples(seconds * 44_100),
@@ -49,7 +50,10 @@ fn two_tracks() -> Mix {
     let mut a = track("a", 1, 200, 16.0, 256.0);
     let mut b = track("b", 2, 300, 32.0, 512.0);
     beatmix(&mut a, &mut b, 8);
-    Mix { tracks: vec![a, b] }
+    Mix {
+        tracks: vec![a, b],
+        ..Mix::default()
+    }
 }
 
 fn view(from: f64, to: f64) -> View {
@@ -752,7 +756,10 @@ fn the_tempo_lane_shows_the_curve_and_edits_its_nodes() {
     );
     assert_eq!(timeline.selection(), Selection::Nothing);
 
-    let empty = Timeline::new(Mix { tracks: Vec::new() });
+    let empty = Timeline::new(Mix {
+        tracks: Vec::new(),
+        ..Mix::default()
+    });
     let scene = empty.scene();
     assert!(scene.lanes.is_empty());
     assert_eq!(scene.tempo.top, 0.0);

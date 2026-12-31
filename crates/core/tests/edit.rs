@@ -23,6 +23,7 @@ use proptest::prelude::*;
 /// first sample, with the anchors given and no nodes.
 fn track(name: &str, intro: f64, outro: f64) -> Track {
     Track {
+        custom_blend: None,
         path: PathBuf::from(name),
         hash: ContentHash([name.len() as u8; 32]),
         length: Samples(240 * 44_100),
@@ -51,7 +52,10 @@ fn two_tracks() -> Mix {
     let mut a = track("a", 16.0, 256.0);
     let mut b = track("b", 32.0, 512.0);
     beatmix(&mut a, &mut b, 8);
-    Mix { tracks: vec![a, b] }
+    Mix {
+        tracks: vec![a, b],
+        ..Mix::default()
+    }
 }
 
 fn node(at: f64, db: f64) -> EnvelopeNode {
@@ -181,7 +185,10 @@ fn moving_the_intro_anchor_takes_its_fade_along_and_leaves_the_body_alone() {
     let mut a = track("a", 16.0, 256.0);
     let mut b = track("b", 40.0, 512.0);
     beatmix(&mut a, &mut b, 8);
-    let mut mix = Mix { tracks: vec![a, b] };
+    let mut mix = Mix {
+        tracks: vec![a, b],
+        ..Mix::default()
+    };
     let b = &mut mix.tracks[1];
     for n in [
         node(7.75, -2.0),
@@ -260,7 +267,10 @@ fn moving_the_intro_anchor_takes_every_node_of_a_blend_along() {
     let mut a = track("a", 16.0, 256.0);
     let mut b = track("b", 40.0, 512.0);
     blend(&mut a, &mut b);
-    let mut mix = Mix { tracks: vec![a, b] };
+    let mut mix = Mix {
+        tracks: vec![a, b],
+        ..Mix::default()
+    };
     mix.tracks[1].volume.insert(node(300.0, -4.0)).unwrap();
     assert_eq!(
         beats(&mix.tracks[1].volume),
@@ -323,6 +333,7 @@ fn the_intro_window_stops_where_the_transition_out_begins() {
     // ahead of the outro anchor, so the transition out stays put.
     let mut mix = Mix {
         tracks: vec![track("e", 16.0, 40.0)],
+        ..Mix::default()
     };
     let e = &mut mix.tracks[0];
     for n in [node(30.0, -1.0), node(39.75, -2.0), node(50.0, -3.0)] {
@@ -688,7 +699,16 @@ fn the_master_tempo_control_writes_a_node_on_the_track_under_the_playhead() {
     assert_eq!(owner_of(&mix, Beats(256.0)), Some((1, Beats(32.0))));
     assert_eq!(owner_of(&mix, Beats(223.0)), Some((0, Beats(223.0))));
     assert_eq!(owner_of(&mix, Beats(-10.0)), Some((0, Beats(-10.0))));
-    assert_eq!(owner_of(&Mix { tracks: Vec::new() }, Beats(0.0)), None);
+    assert_eq!(
+        owner_of(
+            &Mix {
+                tracks: Vec::new(),
+                ..Mix::default()
+            },
+            Beats(0.0)
+        ),
+        None
+    );
     let curve = mix.timeline().unwrap().curve;
     assert_close(
         curve.bpm_at_beat(Beats(300.0)).0,
@@ -712,7 +732,10 @@ fn the_master_tempo_control_writes_a_node_on_the_track_under_the_playhead() {
     );
     assert_eq!(
         apply_edit(
-            &mut Mix { tracks: Vec::new() },
+            &mut Mix {
+                tracks: Vec::new(),
+                ..Mix::default()
+            },
             &Edit::SetTempoAt {
                 mix_beat: Beats(0.0),
                 bpm: Bpm(130.0),
@@ -805,7 +828,10 @@ fn changing_the_tempo_from_a_beat_pins_the_curve_and_ramps_over_one_beat() {
 
     assert_eq!(
         apply_edit(
-            &mut Mix { tracks: Vec::new() },
+            &mut Mix {
+                tracks: Vec::new(),
+                ..Mix::default()
+            },
             &Edit::ChangeTempoFrom {
                 mix_beat: Beats(0.0),
                 bpm: Bpm(130.0),
@@ -1507,5 +1533,125 @@ proptest! {
             Ok(result) => prop_assert_eq!(result, Ok(())),
             Err(_) => prop_assert!(false, "panicked on {:?}", edits),
         }
+    }
+}
+
+fn custom_rise(outro: f64) -> Mix {
+    let mut first = track("first", 0.0, 400.0);
+    let mut second = track("second", 128.0, outro);
+    dermixen_core::apply(
+        Preset::CustomBlend {
+            bars: 48,
+            swap_beats: 96,
+            fade_beats: 176,
+            hold_mids: true,
+        },
+        &mut first,
+        &mut second,
+    );
+    Mix {
+        tracks: vec![first, second],
+        ..Mix::default()
+    }
+}
+
+fn shift_rise(mix: &mut Mix, anchor: Anchor, to: f64) -> Result<(), EditError> {
+    apply_edit(
+        mix,
+        &Edit::MoveAnchor {
+            track: 1,
+            anchor,
+            to: Beats(to),
+        },
+    )
+}
+
+#[test]
+fn a_custom_rise_cannot_take_in_a_stationary_edit_or_cross_the_outro() {
+    let mut mix = custom_rise(400.0);
+    mix.tracks[1].eq.high.insert(node(333.0, -3.0)).unwrap();
+    let before = mix.clone();
+    assert_eq!(
+        shift_rise(&mut mix, Anchor::Intro, 160.0),
+        Err(EditError::NodeInTheWay { at: Beats(333.0) })
+    );
+    assert!(shift_rise(&mut mix, Anchor::Intro, 224.0).is_err());
+    assert!(shift_rise(&mut mix, Anchor::Outro, 319.0).is_err());
+    assert_eq!(mix, before);
+}
+
+#[test]
+fn a_rise_can_share_the_outro_and_leave_it_again() {
+    let mut mix = custom_rise(320.0);
+    let insert = |preset| Edit::InsertTrack {
+        at: 2,
+        track: Box::new(track("last", 0.0, 500.0)),
+        preset,
+    };
+    let before = mix.clone();
+    assert!(apply_edit(&mut mix, &insert(Preset::Cut)).is_err());
+    assert_eq!(mix, before);
+    shift_rise(&mut mix, Anchor::Intro, 96.0).unwrap();
+    assert_eq!(
+        mix.tracks[1].volume.nodes().last().unwrap().at,
+        Beats(288.0)
+    );
+    shift_rise(&mut mix, Anchor::Intro, 128.0).unwrap();
+    assert_eq!(mix, before);
+    apply_edit(&mut mix, &insert(Preset::Blend)).unwrap();
+    let shared = mix.clone();
+    shift_rise(&mut mix, Anchor::Intro, 96.0).unwrap();
+    for at in [288.0, 320.0] {
+        assert!(mix.tracks[1].volume.nodes().contains(&node(at, 0.0)));
+        assert!(mix.tracks[1].tempo.contains(&tempo(at, 130.0)));
+    }
+    shift_rise(&mut mix, Anchor::Intro, 128.0).unwrap();
+    assert_eq!(mix, shared);
+    shift_rise(&mut mix, Anchor::Outro, 352.0).unwrap();
+    shift_rise(&mut mix, Anchor::Outro, 320.0).unwrap();
+    assert_eq!(mix, shared);
+    let incoming = &mut mix.tracks[1];
+    clear_incoming(incoming);
+    assert!(incoming.custom_blend.is_none());
+    assert!(incoming.eq.mid.is_empty());
+    assert_eq!(incoming.volume.nodes()[0], node(320.0, 0.0));
+    assert_eq!(incoming.tempo, [tempo(320.0, 130.0)]);
+}
+
+#[test]
+fn a_corrected_grid_keeps_the_precise_rise_boundaries() {
+    let mut mix = custom_rise(512.0);
+    for bpm in [65.0, 260.0, 130.0] {
+        let grid = BeatGrid {
+            first_beat: Samples(14_000),
+            bpm: Bpm(bpm),
+        };
+        apply_edit(&mut mix, &Edit::SetGrid { track: 1, grid }).unwrap();
+        let intro = mix.tracks[1].anchors.intro;
+        shift_rise(&mut mix, Anchor::Intro, intro.0 + 2.0).unwrap();
+        let second = &mix.tracks[1];
+        let rise = second.custom_blend.unwrap();
+        assert_eq!(second.volume.nodes()[0].at, rise.start_beat);
+        assert_eq!(second.volume.nodes().last().unwrap().at, rise.end_beat);
+        assert_eq!(second.tempo[0].at, rise.end_beat);
+        assert_eq!(second.eq.mid.nodes().last().unwrap().at, rise.end_beat);
+        assert_eq!(Mix::from_json(&mix.checked_json().unwrap()).unwrap(), mix);
+    }
+}
+
+#[test]
+fn invalid_custom_rise_bounds_name_the_track_field() {
+    let mut value =
+        serde_json::from_str::<serde_json::Value>(&custom_rise(512.0).to_json()).unwrap();
+    for interval in [
+        serde_json::json!(null),
+        serde_json::json!({"start_beat": 129, "end_beat": 320}),
+        serde_json::json!({"start_beat": 128, "end_beat": 128}),
+        serde_json::json!({"start_beat": 128, "end_beat": 513}),
+        serde_json::json!({"start_beat": 128, "end_beat": 1e15}),
+    ] {
+        value["tracks"][1]["custom_blend"] = interval;
+        let error = Mix::from_json(&value.to_string()).unwrap_err();
+        assert!(error.field.starts_with("tracks[1].custom_blend"), "{error}");
     }
 }

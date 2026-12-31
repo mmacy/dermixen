@@ -36,13 +36,14 @@ Every number has a stated range, given with its field below. No real mix reaches
 
 The file itself is at most 16 mebibytes (16777216 bytes), which is the largest file `dermixen` reads. A mix within every number's range can still produce a file past this size, from enough tracks or enough envelope and tempo nodes, and `dermixen` then refuses to write it: fewer tracks, or fewer nodes, bring the file back under the limit.
 
-The file contains what a render needs and nothing else. Tags and musical key belong to [the library](library.md), where the app looks them up by `hash`.
+The file records how to render the mix and how to move a custom blend when you edit an anchor. Tags and musical key belong to [the library](library.md), where the app looks them up by `hash`.
 
 ## Top level
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `version` | integer | The format version. The current version is `1`, and a file of any other version is refused. |
+| `starting_bpm` | number | Optional playback tempo at the start of the mix, from 20 to 999 beats per minute. Defaults to the first track's grid tempo. |
 | `tracks` | list | The playlist, in order. The playlist is also the timeline: the order of this list is the order of the mix. It may be empty. The tracks together must lay out as a mix of at most 24 hours, measured from the first sample heard to the last. |
 
 ## A track
@@ -54,6 +55,7 @@ The file contains what a render needs and nothing else. Tags and musical key bel
 | `length_samples` | integer | The length of the audio in samples at 44.1 kHz. It must not be negative, and it must be at most 238140000 samples, which is ninety minutes. |
 | `grid` | object | The track's beat grid. See below. |
 | `anchors` | object | Where the track joins its neighboring tracks. See below. |
+| `custom_blend` | object | Optional bounds of the incoming track's [custom rise](#custom-blend). They determine which nodes move with the intro anchor. |
 | `keylock` | boolean | `true` keeps the track's pitch when its speed changes. `false` lets the pitch move with the speed, as a record does. |
 | `gain_db` | number | A gain in decibels applied to the whole track on top of its volume envelope, which is how volume leveling brings every track to one loudness. A level from -144 to 24 decibels. See "The gain" below. May be omitted, which means `0.0`. Dermixen always writes it. |
 | `volume` | envelope | The volume envelope. See below. |
@@ -106,21 +108,21 @@ Each node is `{ "beat": number, "bpm": number }`, with `beat` from -10000000 to 
 
 The curve on the timeline is assembled like this:
 
-1. The first track's beat zero is mix beat zero, and the curve always starts with a node there set to the first track's original `bpm`. That is how the first track sets the starting tempo, and it is not written in the file.
+1. The first track's beat zero is mix beat zero. The curve starts there at `starting_bpm` if present, or at the first track's original `bpm`. The starting tempo also applies before beat zero.
 2. Each track's origin is the mix beat of its beat zero. The first track's origin is zero, and each later track's origin is the previous track's origin plus the previous track's `outro_beat` minus this track's `intro_beat`.
 3. Every node in every track's `tempo` list is placed at its track's origin plus its `beat`, and the whole set is sorted by mix beat. Nodes that share a mix beat keep playlist order, with the starting node first, and the later of two nodes at one beat is the tempo at that beat. A node that would land before mix beat zero is placed at mix beat zero, since the mix cannot change tempo before it begins.
 
-Between two consecutive nodes the tempo changes in a straight line over time, so a ramp from tempo `a` to tempo `b` across `n` beats lasts `120 * n / (a + b)` seconds. After the last node the curve stays at the last node's tempo. A mix with no tempo nodes of its own therefore plays at the first track's original tempo throughout.
+Between two consecutive nodes the tempo changes in a straight line over time, so a ramp from tempo `a` to tempo `b` across `n` beats lasts `120 * n / (a + b)` seconds. After the last node the curve stays at the last node's tempo. A mix with no track tempo nodes plays at its starting tempo throughout. When the document supplies `starting_bpm` and all `tempo` lists are empty, adding tracks in the window or with `mix add` keeps those lists empty. To return to the first track's tempo and automatic ramps on future additions, omit `starting_bpm`. Readers that predate this field reject files that contain it.
 
 Worked through for the example file above, extended with the second track shown in `tests/fixtures/mix/valid/two-tracks.dmx`: the first track has `outro_beat` 896 and a node `{ "beat": 896, "bpm": 138.0 }`. The second track has `intro_beat` 32 and a node `{ "beat": 64, "bpm": 140.0 }`. The second track's origin is `0 + 896 - 32 = 864`, so its node lands at mix beat `864 + 64 = 928`. The curve is then: 138 BPM from the start, still 138 at mix beat 896 where the transition begins, a ramp to 140 by mix beat 928, and 140 from there on. The ramp spans 32 beats and lasts `120 * 32 / 278` seconds, a little under fourteen seconds.
 
 ## Transitions
 
-When `dermixen mix add` appends a track to a playlist that already contains one, it joins the two with a transition preset, which writes plain nodes into both tracks. A transition is nothing beyond the nodes it writes, so it can be edited freely afterwards. A node already at one of the exact beats a preset writes is replaced, and every other node is left alone. Four presets exist.
+When `dermixen mix add` appends a track to a playlist that already contains one, it joins the two with a transition preset, which writes plain nodes into both tracks. You can edit each node after applying the preset. A node already at one of the exact beats a preset writes is replaced, and every other node is left alone. The four presets below generate tempo nodes unless the mix has a fixed playback tempo.
 
 ### blend
 
-The default. A long rise into the incoming track over the outgoing track's last minutes, with the outgoing track playing to its own last sample rather than fading out. Its shape is fixed, and `--bars` does not change it:
+The default. A long rise into the incoming track over the outgoing track's last minutes, with the outgoing track playing to its own last sample rather than fading out. Without `--blend-bars`, the preset uses the following shape regardless of `--bars`.
 
 - The outgoing track gets a tempo node at its outro anchor set to its own original tempo, and the incoming track gets a tempo node eight bars after its intro anchor set to its own, so the mix tempo ramps from one to the other across the first eight bars after the aligned anchors.
 - The incoming track's volume gets eight nodes placed relative to its intro anchor: `-90.0` thirty-two beats before it, `-24.0` twenty-four beats before, `-16.0` twelve beats before, `-12.0` at the anchor, `-5.5` thirty-two beats after, `-2.5` sixty-four beats after, `-0.5` ninety-six beats after, and `0.0` one hundred and twelve beats after. The track is heard from eight bars before its anchor and reaches full level twenty-eight bars after it. A node that lands before the track's first sample is valid and does nothing, because the envelope's value before its first node is that node's value.
@@ -128,7 +130,25 @@ The default. A long rise into the incoming track over the outgoing track's last 
 - How much of the track is left after its outro anchor decides how many of those five nodes are written. A tail of four beats or more gets all five, because rounding then gives each of the three middle nodes a whole beat of its own strictly between the anchor and the last sample. A tail under four beats gets two nodes instead, `0.0` at the anchor and `-7.0` at the last sample, so the track plays at full level up to its anchor. An outro anchor at or past the last sample gets a single `0.0` node at the anchor. `mix add --bpm` without `--outro` puts the outro anchor on the track's last whole beat, which is the short-tail case.
 - EQ envelopes are left alone.
 
-The blend counts as one hundred and twelve beats long, the rise after the anchor, for the rule that a transition must fit between the outgoing track's anchors. The eight bars before the anchor and the ease afterwards are not counted, because a node before a track's first sample is harmless and the ease belongs to the outgoing track alone.
+The default blend counts as one hundred and twelve beats long, the rise after the anchor, for the rule that a transition must fit between the outgoing track's anchors. The eight bars before the anchor and the ease afterwards are not counted, because a node before a track's first sample is harmless and the ease belongs to the outgoing track alone.
+
+#### Custom blend
+
+With `--blend-bars`, the intro anchor marks the beginning of the rise. The incoming volume and the tempo follow the beatmix curves over the given number of bars. The bands exchange lows as in the bass-swap preset, with `--swap-beats` setting the offset from entry. With `--hold-mids`, two mid band nodes keep the incoming mids at -9 dB through the swap and restore them to unity at the end of the rise.
+
+The outgoing volume stays at unity from the outro anchor through the swap and follows the beatmix fade to silence by `--fade-beats` beats after the anchor or the end of the file, whichever comes first. If the file ends at or before the swap, the fade covers the second half of the remaining tail. An anchor at or past the file end gets a single unity volume node. A short tail leaves the incoming entry, exchange and rise in place.
+
+For a 48-bar rise starting at beat 128, the incoming track stores this value in `custom_blend`.
+
+```json
+{ "start_beat": 128, "end_beat": 320 }
+```
+
+Both fields are required numbers from -10000000 to 10000000 in beats of the track's own grid. The rise must start within half a beat of the intro anchor. It must end after its start, last at most 10000000 beats and end no more than half a beat past the outro anchor. The half-beat tolerance allows for grid corrections. The editor rounds anchors to whole beats and keeps the rise endpoints at the same times in the audio, which can put them on fractional beats.
+
+Moving the intro anchor shifts both endpoints and the volume, EQ and tempo nodes from `start_beat` through `end_beat`, inclusive. The nodes themselves determine playback. Changing the bounds alone leaves the rendered audio unchanged. Replacing the incoming transition with a different preset clears the saved bounds.
+
+Omit `custom_blend` for the usual [anchor movement rules](cli.md#mix-move-anchor). A null value is invalid. Version 1 files without this field still open. Older readers reject files that contain the field.
 
 ### beatmix
 

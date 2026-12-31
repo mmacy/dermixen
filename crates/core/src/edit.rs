@@ -15,7 +15,7 @@
 use crate::anchors::Anchors;
 use crate::beat_grid::BeatGrid;
 use crate::envelope::{Envelope, EnvelopeNode};
-use crate::mix::{Mix, Track};
+use crate::mix::{CustomBlend, Mix, Track};
 use crate::tempo::TempoNode;
 use crate::transition::{BLEND_LEAD_BARS, BLEND_RISE_BARS, Preset, apply as apply_preset};
 use crate::units::{BEATS_PER_BAR, Beats, Bpm};
@@ -70,30 +70,17 @@ pub enum Curve {
 pub enum Edit {
     /// Moves an anchor of a track to a whole beat of its grid.
     ///
-    /// The nodes belonging to that anchor's transition move with it by the
-    /// same number of beats. For the outro anchor, that is every volume, EQ,
-    /// and tempo node from a quarter beat before the anchor on, which is the
-    /// whole of the transition out of the track. For the intro anchor, it is
-    /// every node from eight bars before the beat the anchor is leaving up
-    /// to and including twenty-eight bars after that same beat, but not
-    /// from the beat [`outgoing_from`] names on, which belongs to the
-    /// transition out. Eight bars before the anchor and twenty-eight bars
-    /// after it are the extent of a blend's rise, which is the longest
-    /// transition into a track that a preset writes, so every node of a
-    /// blend whose rise ends before the transition out travels with the
-    /// intro anchor. The fit rule of [`fits_between_the_anchors`] applies to
-    /// every track that a track follows and not to the last track of a mix,
-    /// so a last track whose anchors are under twenty-eight bars apart keeps
-    /// the rise nodes past its outro anchor where they are when its intro
-    /// anchor moves. The reach is a limit the document does not
-    /// record and the presets do not enforce: a node the person placed in
-    /// the body of the track stays where it sits in the music, and the last
-    /// nodes of a transition drawn by hand beyond twenty-eight bars stay
-    /// behind too. A moved node that lands on the exact beat of a node that
-    /// did not move replaces it, as a preset's node replaces one already at
-    /// its beat. A move to the beat the anchor already sits on changes
-    /// nothing. The beat must be whole, and the track's outro anchor must
-    /// stay after its intro anchor.
+    /// Custom blends move every node from the recorded start through
+    /// the end of the rise. An edit that would bring another node inside
+    /// the rise or take it past the outro fails without changing the mix.
+    /// The two transitions can share a volume or tempo node at the outro.
+    ///
+    /// Without a custom blend, the intro takes nodes from eight bars
+    /// before the anchor through twenty-eight bars after it. The outro
+    /// takes precedence from a quarter beat before its anchor onward.
+    /// A moved node replaces any node at its destination in this case.
+    /// Each anchor must stay on a whole beat and the outro must follow
+    /// the intro.
     MoveAnchor {
         /// The track's position in the playlist.
         track: usize,
@@ -462,10 +449,103 @@ fn move_tempo_nodes(tempo: &mut Vec<TempoNode>, moves: impl Fn(Beats) -> bool, b
     *tempo = after;
 }
 
+/// An incoming rise and the transition out can share a volume or tempo
+/// node when the rise reaches unity exactly at the outro anchor. Moving
+/// either anchor then leaves a copy at the other one.
+struct BlendMove {
+    anchor: Anchor,
+    by: Beats,
+    before: CustomBlend,
+    after: CustomBlend,
+    outro: Beats,
+    new_outro: Beats,
+    has_next: bool,
+}
+
+impl BlendMove {
+    /// Moves one lane and checks the entire destination interval. Even a
+    /// stationary node between two moved nodes would otherwise be taken
+    /// along on the next edit.
+    fn lane<T: Copy + PartialEq>(
+        &self,
+        nodes: impl Iterator<Item = (Beats, T)>,
+        can_share: bool,
+    ) -> Result<Vec<(Beats, T)>, EditError> {
+        let shared = |at: Beats, blend: CustomBlend, outro: Beats| {
+            can_share && self.has_next && at == blend.end_beat && (at - outro).0.abs() <= 0.5
+        };
+        let mut result = Vec::new();
+        let mut endpoint = None;
+        for (at, value) in nodes {
+            let incoming = (self.before.start_beat..=self.before.end_beat).contains(&at);
+            let common = shared(at, self.before, self.outro);
+            let moves = match self.anchor {
+                Anchor::Intro => incoming,
+                Anchor::Outro => common || (!incoming && at >= self.outro - QUARTER_BEAT),
+            };
+            for destination in [
+                (!moves || common).then_some(at),
+                moves.then_some(at + self.by),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                let in_rise = (self.after.start_beat..=self.after.end_beat).contains(&destination);
+                if shared(destination, self.after, self.new_outro) {
+                    match endpoint {
+                        Some(previous) if previous == value => continue,
+                        Some(_) => return Err(EditError::NodeInTheWay { at: destination }),
+                        None => endpoint = Some(value),
+                    }
+                } else {
+                    let travels = moves && destination != at;
+                    let conflict = match self.anchor {
+                        Anchor::Intro => !travels && in_rise,
+                        Anchor::Outro => {
+                            (travels && in_rise)
+                                || (!travels
+                                    && !incoming
+                                    && destination >= self.new_outro - QUARTER_BEAT)
+                        }
+                    };
+                    if conflict {
+                        return Err(EditError::NodeInTheWay { at: destination });
+                    }
+                }
+                result.push((destination, value));
+            }
+        }
+        Ok(result)
+    }
+
+    fn apply(&self, track: &mut Track) -> Result<(), EditError> {
+        for (index, envelope) in every_envelope(track).into_iter().enumerate() {
+            let nodes = envelope.nodes().iter().map(|n| (n.at, n.value));
+            let shifted = self.lane(nodes, index == 0)?;
+            *envelope = Envelope::from_nodes(
+                shifted
+                    .into_iter()
+                    .map(|(at, value)| EnvelopeNode { at, value })
+                    .collect(),
+            )
+            .map_err(|_| EditError::InvalidNode)?;
+        }
+        let nodes = track.tempo.iter().map(|n| (n.at, n.bpm));
+        track.tempo = self
+            .lane(nodes, true)?
+            .into_iter()
+            .map(|(at, bpm)| TempoNode { at, bpm })
+            .collect();
+        track.custom_blend = Some(self.after);
+        Ok(())
+    }
+}
+
 /// Moves one anchor of a track and takes the nodes of that anchor's
 /// transition along with it.
 fn move_anchor(
     track: &mut Track,
+    has_next: bool,
     index: usize,
     anchor: Anchor,
     to: Beats,
@@ -508,6 +588,36 @@ fn move_anchor(
         return Ok(());
     }
 
+    if let Some(before) = track.custom_blend {
+        let by = to - from;
+        let after = match anchor {
+            Anchor::Intro => CustomBlend {
+                start_beat: before.start_beat + by,
+                end_beat: before.end_beat + by,
+            },
+            Anchor::Outro => before,
+        };
+        if after.end_beat.0 > moved.outro.0 + 0.5 {
+            return Err(EditError::TransitionDoesNotFit {
+                length: after.end_beat - after.start_beat,
+                span: moved.span(),
+            });
+        }
+        BlendMove {
+            anchor,
+            by,
+            before,
+            after,
+            outro: anchors.outro,
+            new_outro: moved.outro,
+            has_next,
+        }
+        .apply(track)?;
+        track.anchors = moved;
+        sort_tempo(track);
+        return Ok(());
+    }
+
     // A node belongs to the anchor's transition when its beat is at or after
     // `low`, at or before `high`, and before `limit`. The transition out of a
     // track runs from a quarter beat before the outro anchor to the end of
@@ -543,9 +653,20 @@ fn set_grid(track: &mut Track, grid: BeatGrid) -> Result<(), EditError> {
     // this beat of the old one.
     let regrid = |beat: Beats| grid.beat_at(old.time_of(beat));
 
+    // Regrid the precise start on every correction. Repeatedly scaling
+    // the rounded anchor can leave it a whole beat away from the rise.
+    let mut anchors = track.anchors;
+    if let Some(blend) = &mut track.custom_blend {
+        anchors.intro = blend.start_beat;
+        if (blend.end_beat - anchors.outro).0.abs() <= 0.5 {
+            anchors.outro = blend.end_beat;
+        }
+        blend.start_beat = regrid(blend.start_beat);
+        blend.end_beat = regrid(blend.end_beat);
+    }
     track.anchors = Anchors {
-        intro: regrid(track.anchors.intro).round(),
-        outro: regrid(track.anchors.outro).round(),
+        intro: regrid(anchors.intro).round(),
+        outro: regrid(anchors.outro).round(),
     };
     for envelope in every_envelope(track) {
         let mut after = Envelope::new();
@@ -615,13 +736,14 @@ fn insert_track(mix: &mut Mix, at: usize, track: &Track, preset: Preset) -> Resu
         fits_between_the_anchors(track, length)?;
     }
 
+    let fixed = mix.fixed_bpm();
     // Whatever joined the neighbors comes off both of them before the two
     // new transitions go on.
     if at > 0 {
         clear_outgoing(&mut mix.tracks[at - 1]);
     }
     if at < held {
-        clear_incoming(&mut mix.tracks[at]);
+        clear_incoming_with_neighbor(&mut mix.tracks[at], at + 1 < held);
     }
     mix.tracks.insert(at, track.clone());
     if at > 0 {
@@ -637,6 +759,9 @@ fn insert_track(mix: &mut Mix, at: usize, track: &Track, preset: Preset) -> Resu
             .last_mut()
             .expect("the track just inserted is the last of this half");
         apply_preset(preset, outgoing, &mut later[0]);
+    }
+    if let Some(bpm) = fixed {
+        mix.set_fixed_bpm(bpm);
     }
     let last = mix.tracks.len() - 1;
     for index in at.saturating_sub(1)..=(at + 1).min(last) {
@@ -671,7 +796,14 @@ pub fn apply_edit(mix: &mut Mix, edit: &Edit) -> Result<(), EditError> {
 fn apply_to(mix: &mut Mix, edit: &Edit) -> Result<(), EditError> {
     match edit {
         Edit::MoveAnchor { track, anchor, to } => {
-            move_anchor(track_at(&mut mix.tracks, *track)?, *track, *anchor, *to)
+            let has_next = *track < mix.tracks.len().saturating_sub(1);
+            move_anchor(
+                track_at(&mut mix.tracks, *track)?,
+                has_next,
+                *track,
+                *anchor,
+                *to,
+            )
         }
         Edit::AddNode { track, curve, node } => {
             let node = *node;
@@ -969,36 +1101,47 @@ impl History {
 /// A quarter beat before a track's outro anchor, which is the earliest beat
 /// the transition out of the track reaches: for a cut the transition
 /// generator puts the first outgoing node exactly there, and for a
-/// crossfade it puts the outgoing nodes from the anchor on. Everything at
-/// or after this beat is the transition out of the track, and everything
-/// before it is the transition into the track and whatever a person placed
-/// by hand ahead of the outro anchor. [`Edit::InsertTrack`] clears nodes by
-/// this rule on every insert and `dermixen mix add` when it inserts between
-/// two tracks, and [`Edit::MoveAnchor`] moves them by it.
+/// crossfade it puts the outgoing nodes from the anchor on. An incoming
+/// custom rise can share its last volume and tempo nodes with the outro.
 pub fn outgoing_from(anchors: Anchors) -> Beats {
     anchors.outro - QUARTER_BEAT
 }
 
 /// Removes from a track every volume, EQ, and tempo node at or after the
-/// beat [`outgoing_from`] names, which is the whole of the transition out
-/// of the track, so that a new transition can be written in its place.
+/// beat [`outgoing_from`] names, except those belonging to a custom rise.
 pub fn clear_outgoing(track: &mut Track) {
     let from = outgoing_from(track.anchors);
-    track.tempo.retain(|node| node.at.0 < from.0);
+    // A rise ending on the outro still owns its last node.
+    let blend = track.custom_blend;
+    let keep = |at: Beats| at < from || blend.is_some_and(|rise| at <= rise.end_beat);
+    track.tempo.retain(|node| keep(node.at));
     for envelope in every_envelope(track) {
-        keep_nodes(envelope, |at| at.0 < from.0);
+        keep_nodes(envelope, keep);
     }
 }
 
-/// Removes from a track every volume, EQ, and tempo node before the beat
-/// [`outgoing_from`] names, which is the transition into the track and
-/// anything else placed ahead of its outro anchor, so that a new transition
-/// can be written in its place.
+/// Clears the transition into a track while preserving the transition out.
 pub fn clear_incoming(track: &mut Track) {
+    clear_incoming_with_neighbor(track, true);
+}
+
+/// Removes the nodes before [`outgoing_from`] and the whole custom rise.
+/// Only volume and tempo can share a node with a following transition.
+pub fn clear_incoming_with_neighbor(track: &mut Track, has_next: bool) {
+    let blend = track.custom_blend.take();
     let from = outgoing_from(track.anchors);
-    track.tempo.retain(|node| node.at.0 >= from.0);
-    for envelope in every_envelope(track) {
-        keep_nodes(envelope, |at| at.0 >= from.0);
+    let outro = track.anchors.outro;
+    let keep = |at: Beats, can_share: bool| {
+        if let Some(rise) = blend
+            && at <= rise.end_beat
+        {
+            return has_next && can_share && at == rise.end_beat && (at - outro).0.abs() <= 0.5;
+        }
+        at >= from
+    };
+    track.tempo.retain(|node| keep(node.at, true));
+    for (index, envelope) in every_envelope(track).into_iter().enumerate() {
+        keep_nodes(envelope, |at| keep(at, index == 0));
     }
 }
 
@@ -1012,7 +1155,9 @@ pub fn clear_incoming(track: &mut Track) {
 pub fn span_of(preset: Preset) -> Beats {
     match preset {
         Preset::Blend => Beats::from_bars(f64::from(BLEND_RISE_BARS)),
-        Preset::Beatmix { bars } | Preset::BassSwap { bars } => Beats::from_bars(f64::from(bars)),
+        Preset::CustomBlend { bars, .. } | Preset::Beatmix { bars } | Preset::BassSwap { bars } => {
+            Beats::from_bars(f64::from(bars))
+        }
         Preset::Cut => QUARTER_BEAT,
     }
 }
@@ -1023,6 +1168,14 @@ pub fn span_of(preset: Preset) -> Beats {
 /// `dermixen mix add` reports the same refusal with the track's file named
 /// as well.
 pub fn fits_between_the_anchors(outgoing: &Track, length: Beats) -> Result<(), EditError> {
+    // A cut is the only quarter-beat preset. Its first outgoing node
+    // precedes the anchor, so it cannot share the endpoint of a rise.
+    if length == QUARTER_BEAT
+        && let Some(rise) = outgoing.custom_blend
+        && rise.end_beat >= outgoing_from(outgoing.anchors)
+    {
+        return Err(EditError::NodeInTheWay { at: rise.end_beat });
+    }
     let span = outgoing.anchors.span();
     if length.0 > span.0 {
         return Err(EditError::TransitionDoesNotFit { span, length });

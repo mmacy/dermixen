@@ -28,6 +28,7 @@ fn kicks_file(dir: &Path, relative: &str, bpm: f64) -> PathBuf {
 /// A track of a mix that names `path` and the hash of its bytes.
 fn track_of(path: &Path) -> Track {
     Track {
+        custom_blend: None,
         path: path.to_path_buf(),
         hash: hash_file(path).unwrap(),
         length: Samples(20 * 44_100),
@@ -84,6 +85,7 @@ fn a_mix(root: &Path) -> Mix {
     let b = kicks_file(root, "lib/b.wav", 140.0);
     Mix {
         tracks: vec![track_of(&a), track_of(&b)],
+        ..Mix::default()
     }
 }
 
@@ -337,6 +339,7 @@ fn two_tracks_of_one_file_are_both_relinked() {
     let a = kicks_file(dir.path(), "lib/a.wav", 130.0);
     let mut mix = Mix {
         tracks: vec![track_of(&a), track_of(&a)],
+        ..Mix::default()
     };
     let new = dir.path().join("elsewhere/a.wav");
     fs::create_dir_all(new.parent().unwrap()).unwrap();

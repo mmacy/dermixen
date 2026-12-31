@@ -518,6 +518,7 @@ mod tests {
     /// A two-minute track at 120 beats per minute whose gain is `gain`.
     fn track(name: &str, byte: u8, gain: Decibels) -> Track {
         Track {
+            custom_blend: None,
             path: PathBuf::from(name),
             hash: ContentHash([byte; 32]),
             length: Samples(120 * 44_100),
@@ -550,6 +551,7 @@ mod tests {
         beatmix(&mut first, &mut second, 8);
         let mut timeline = Timeline::new(Mix {
             tracks: vec![first, second],
+            ..Mix::default()
         });
         timeline.set_view(View {
             width_px: 800.0,

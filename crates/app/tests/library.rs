@@ -252,6 +252,7 @@ fn compatible_titles(panel: &LibraryPanel) -> Vec<String> {
 
 fn track(name: &str, byte: u8, seconds: i64, intro: f64, outro: f64) -> Track {
     Track {
+        custom_blend: None,
         path: PathBuf::from(name),
         hash: ContentHash([byte; 32]),
         length: Samples(seconds * 44_100),
@@ -275,7 +276,10 @@ fn two_tracks() -> Mix {
     let mut a = track("a", 1, 200, 16.0, 256.0);
     let mut b = track("b", 20, 300, 32.0, 512.0);
     beatmix(&mut a, &mut b, 8);
-    Mix { tracks: vec![a, b] }
+    Mix {
+        tracks: vec![a, b],
+        ..Mix::default()
+    }
 }
 
 #[test]
@@ -1065,6 +1069,7 @@ fn tracks_already_in_the_mix_are_marked() {
             track("lsd", 1, 300, 32.0, 512.0),
             track("other", 9, 300, 32.0, 512.0),
         ],
+        ..Mix::default()
     };
     panel.set_mix(&mix);
     let in_mix: Vec<String> = panel
@@ -1128,6 +1133,7 @@ fn inserting_a_row_builds_the_track_with_the_presets_outro() {
         .insert_edit(lsd, 1, Preset::Beatmix { bars: 16 })
         .expect("LSD's row exists");
     let expected = Track {
+        custom_blend: None,
         path: PathBuf::from("/music/lsd.mp3"),
         hash: ContentHash([1; 32]),
         length: Samples(300 * 44_100),

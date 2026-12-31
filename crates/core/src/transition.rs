@@ -11,7 +11,7 @@
 
 use crate::anchors::Anchors;
 use crate::envelope::EnvelopeNode;
-use crate::mix::Track;
+use crate::mix::{CustomBlend, Track};
 use crate::tempo::TempoNode;
 use crate::units::{Beats, Decibels};
 
@@ -70,8 +70,26 @@ fn fade_out(start: Beats, span: Beats) -> [EnvelopeNode; 6] {
 /// least one, since a span of zero beats collapses each fade to a single node
 /// at full level.
 pub fn beatmix(outgoing: &mut Track, incoming: &mut Track, bars: u32) {
+    incoming.custom_blend = None;
     let span = Beats::from_bars(f64::from(bars));
 
+    tempo_ramp(outgoing, incoming, span);
+
+    for node in fade_out(outgoing.anchors.outro, span) {
+        outgoing
+            .volume
+            .insert(node)
+            .expect("fade node positions and levels are always finite");
+    }
+    for node in fade_in(incoming.anchors.intro, span) {
+        incoming
+            .volume
+            .insert(node)
+            .expect("fade node positions and levels are always finite");
+    }
+}
+
+fn tempo_ramp(outgoing: &mut Track, incoming: &mut Track, span: Beats) {
     set_tempo_node(
         &mut outgoing.tempo,
         TempoNode {
@@ -86,19 +104,6 @@ pub fn beatmix(outgoing: &mut Track, incoming: &mut Track, bars: u32) {
             bpm: incoming.grid.bpm,
         },
     );
-
-    for node in fade_out(outgoing.anchors.outro, span) {
-        outgoing
-            .volume
-            .insert(node)
-            .expect("fade node positions and levels are always finite");
-    }
-    for node in fade_in(incoming.anchors.intro, span) {
-        incoming
-            .volume
-            .insert(node)
-            .expect("fade node positions and levels are always finite");
-    }
 }
 
 /// The length of the default transition in bars, which is also the overlap
@@ -119,6 +124,17 @@ pub enum Preset {
     /// has no length of its own, so the bar count given with it moves the
     /// outro anchor as it does for every preset and changes nothing else.
     Blend,
+    /// A rise from the intro anchor with a timed bass exchange and fade.
+    CustomBlend {
+        /// Number of bars from entry to unity.
+        bars: u32,
+        /// Beats from entry to the bass exchange.
+        swap_beats: u32,
+        /// Beats from entry until the outgoing track reaches silence.
+        fade_beats: u32,
+        /// Keep the incoming mid band below unity through the exchange.
+        hold_mids: bool,
+    },
     /// The beat-matched crossfade of [`beatmix`], `bars` bars long.
     Beatmix {
         /// The length of the fade in bars, at least one.
@@ -159,7 +175,7 @@ impl Preset {
     /// The preset's name, as [`Preset::from_name`] reads it.
     pub fn name(self) -> &'static str {
         match self {
-            Preset::Blend => "blend",
+            Preset::Blend | Preset::CustomBlend { .. } => "blend",
             Preset::Beatmix { .. } => "beatmix",
             Preset::BassSwap { .. } => "bass-swap",
             Preset::Cut => "cut",
@@ -174,6 +190,21 @@ impl Preset {
 pub fn apply(preset: Preset, outgoing: &mut Track, incoming: &mut Track) {
     match preset {
         Preset::Blend => blend(outgoing, incoming),
+        Preset::CustomBlend {
+            bars,
+            swap_beats,
+            fade_beats,
+            hold_mids,
+        } => {
+            custom_blend(
+                outgoing,
+                incoming,
+                Beats::from_bars(f64::from(bars)),
+                Beats(f64::from(swap_beats)),
+                Beats(f64::from(fade_beats)),
+                hold_mids,
+            );
+        }
         Preset::Beatmix { bars } => beatmix(outgoing, incoming, bars),
         Preset::BassSwap { bars } => bass_swap(outgoing, incoming, bars),
         Preset::Cut => cut(outgoing, incoming),
@@ -193,9 +224,12 @@ pub fn apply(preset: Preset, outgoing: &mut Track, incoming: &mut Track) {
 fn bass_swap(outgoing: &mut Track, incoming: &mut Track, bars: u32) {
     beatmix(outgoing, incoming, bars);
 
-    let half_span = Beats::from_bars(f64::from(bars)) * 0.5;
-    let outgoing_swap = outgoing.anchors.outro + half_span;
-    let incoming_swap = incoming.anchors.intro + half_span;
+    exchange_lows(outgoing, incoming, Beats::from_bars(f64::from(bars)) * 0.5);
+}
+
+fn exchange_lows(outgoing: &mut Track, incoming: &mut Track, offset: Beats) {
+    let outgoing_swap = outgoing.anchors.outro + offset;
+    let incoming_swap = incoming.anchors.intro + offset;
 
     for node in [
         EnvelopeNode {
@@ -231,6 +265,64 @@ fn bass_swap(outgoing: &mut Track, incoming: &mut Track, bars: u32) {
     }
 }
 
+/// The intro anchor marks the start of the rise. The outgoing lead stays
+/// at full volume through the exchange. If the file ends too soon for
+/// that, fade over the second half of its remaining audio. Neither the
+/// incoming rise nor the bass exchange moves with the outgoing file end.
+fn custom_blend(
+    outgoing: &mut Track,
+    incoming: &mut Track,
+    span: Beats,
+    swap: Beats,
+    fade: Beats,
+    hold_mids: bool,
+) {
+    let intro = incoming.anchors.intro;
+    let outro = outgoing.anchors.outro;
+    incoming.custom_blend = Some(CustomBlend {
+        start_beat: intro,
+        end_beat: intro + span,
+    });
+    tempo_ramp(outgoing, incoming, span);
+    exchange_lows(outgoing, incoming, swap);
+
+    for node in fade_in(intro, span) {
+        incoming.volume.insert(node).expect("finite rise");
+    }
+    if hold_mids {
+        for (offset, value) in [(swap, Decibels(-9.0)), (span, Decibels::UNITY)] {
+            incoming
+                .eq
+                .mid
+                .insert(EnvelopeNode {
+                    at: intro + offset,
+                    value,
+                })
+                .expect("finite mid band level");
+        }
+    }
+
+    outgoing
+        .volume
+        .insert(EnvelopeNode {
+            at: outro,
+            value: Decibels::UNITY,
+        })
+        .expect("finite anchor");
+    let end = outgoing
+        .grid
+        .beat_at_position(outgoing.length)
+        .0
+        .min((outro + fade).0);
+    if end > outro.0 {
+        let tail = Beats(end) - outro;
+        let hold = if tail > swap { swap } else { tail * 0.5 };
+        for node in fade_out(outro + hold, tail - hold) {
+            outgoing.volume.insert(node).expect("finite fade");
+        }
+    }
+}
+
 /// Writes a hard cut: no overlap to speak of.
 ///
 /// The outgoing track's volume drops from unity to silence over the quarter
@@ -241,6 +333,7 @@ fn bass_swap(outgoing: &mut Track, incoming: &mut Track, bars: u32) {
 /// nodes land on one mix beat, the layout keeps them in playlist order, and
 /// the later node, the incoming track's, is the tempo at that beat.
 fn cut(outgoing: &mut Track, incoming: &mut Track) {
+    incoming.custom_blend = None;
     let quarter_beat = Beats(0.25);
 
     set_tempo_node(
@@ -380,6 +473,7 @@ const BLEND_EASE_MIN_TAIL: Beats = Beats(4.0);
 /// node is left alone, as with [`beatmix`], and EQ envelopes are not
 /// touched.
 pub fn blend(outgoing: &mut Track, incoming: &mut Track) {
+    incoming.custom_blend = None;
     set_tempo_node(
         &mut outgoing.tempo,
         TempoNode {

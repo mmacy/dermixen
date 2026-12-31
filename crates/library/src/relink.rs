@@ -326,6 +326,7 @@ mod tests {
     fn one_track(path: &Path) -> Mix {
         Mix {
             tracks: vec![Track {
+                custom_blend: None,
                 path: path.to_path_buf(),
                 hash: ContentHash([7; 32]),
                 length: Samples(44_100),
@@ -343,6 +344,7 @@ mod tests {
                 eq: EqEnvelopes::default(),
                 tempo: Vec::new(),
             }],
+            ..Mix::default()
         }
     }
 

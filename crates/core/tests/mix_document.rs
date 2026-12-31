@@ -345,6 +345,7 @@ fn tracks() -> impl Strategy<Value = Track> {
             )| {
                 let (low, mid, high) = eq;
                 Track {
+                    custom_blend: None,
                     path: PathBuf::from("/Users/dermixenuser/audio/goa/流体動力").join(name),
                     hash: ContentHash(hash),
                     length: Samples(length),
@@ -367,7 +368,10 @@ fn tracks() -> impl Strategy<Value = Track> {
 }
 
 fn mixes() -> impl Strategy<Value = Mix> {
-    prop::collection::vec(tracks(), 0..5).prop_map(|tracks| Mix { tracks })
+    prop::collection::vec(tracks(), 0..5).prop_map(|tracks| Mix {
+        tracks,
+        ..Mix::default()
+    })
 }
 
 proptest! {

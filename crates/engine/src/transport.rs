@@ -1193,6 +1193,7 @@ mod tests {
     /// An eight-minute track, which is what a real one is.
     fn track(name: &str, bpm: f64, intro: f64, outro: f64) -> Track {
         Track {
+            custom_blend: None,
             path: PathBuf::from(format!("/audio/goa/{name}.mp3")),
             hash: ContentHash([0; 32]),
             length: Samples(8 * 60 * 44_100),
@@ -1227,6 +1228,7 @@ mod tests {
         beatmix(&mut outgoing, &mut incoming, 4);
         Mix {
             tracks: vec![outgoing, incoming],
+            ..Mix::default()
         }
     }
 

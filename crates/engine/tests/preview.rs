@@ -34,6 +34,7 @@ const LOOKAHEAD: Samples = Samples(8 * 1024);
 /// A track whose grid starts at its first sample.
 fn track(audio: &Audio, bpm: f64, intro: f64, outro: f64, keylock: bool) -> Track {
     Track {
+        custom_blend: None,
         path: PathBuf::from("synthetic"),
         hash: ContentHash([0; 32]),
         length: audio.len(),
@@ -67,6 +68,7 @@ fn two_kicks(keylock: bool) -> (Mix, Vec<Audio>) {
     (
         Mix {
             tracks: vec![track_a, track_b],
+            ..Mix::default()
         },
         vec![a, b],
     )
@@ -252,6 +254,7 @@ fn one_long_track() -> (Mix, Vec<Audio>) {
     let audio = synth::white_noise(7, 0.5, Seconds(60.0));
     let mix = Mix {
         tracks: vec![track(&audio, 130.0, 0.0, 48.0, false)],
+        ..Mix::default()
     };
     (mix, vec![audio])
 }
@@ -271,6 +274,7 @@ fn long_pair() -> (Mix, Vec<Audio>) {
     (
         Mix {
             tracks: vec![track_a, track_b],
+            ..Mix::default()
         },
         vec![a, b],
     )
@@ -483,6 +487,7 @@ fn two_tones(keylock: bool) -> (Mix, Vec<Audio>) {
     (
         Mix {
             tracks: vec![track_a, track_b],
+            ..Mix::default()
         },
         vec![a, b],
     )

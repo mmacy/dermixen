@@ -527,6 +527,12 @@
           "type": "string",
           "description": "The mix document."
         },
+        "fixed_bpm": {
+          "type": "number",
+          "minimum": 20,
+          "maximum": 999,
+          "description": "The constant playback tempo set for the mix when it has no further tempo nodes."
+        },
         "length_samples": {
           "type": "integer",
           "minimum": 0,

@@ -35,7 +35,7 @@ Start with a tutorial if you're new to Dermixen, a how-to guide when you have a 
 
 ## Explanation
 
-- [How a mix fits together](explanation/how-a-mix-fits-together.md): the playlist, the anchors, the one tempo curve, the volume and EQ curves, and why a transition is nothing but nodes.
+- [How a mix fits together](explanation/how-a-mix-fits-together.md): the playlist, the anchors, the one tempo curve, the volume and EQ curves, and how transitions move with anchors.
 - [What you hear is what renders](explanation/what-you-hear-is-what-renders.md): one render path for preview and render, and what the app does to never lose work.
 - [How analysis is trusted](explanation/how-analysis-is-trusted.md): the scoreboard, the baselines, confidence, and the correction loop.
 - [The command and agents](explanation/the-command-and-agents.md): why the command is a front door and how an agent builds a mix through it.
