@@ -14,7 +14,27 @@ dermixen mix show set.dmx
 2 tracks, 12:55.8 long, 34214245 samples
 ```
 
-The last two numbers on each line are where the track's file begins and ends on the timeline. The transition lies inside the stretch where the two files overlap, from 6:10.5 to 7:53.5 here, and a span that covers that stretch is sure to contain it. The transition is the default `blend`, so the second track's volume curve starts rising well before its intro anchor and keeps rising well after it. To find where the two anchors meet, multiply the incoming track's intro beat by sixty, divide by the mix tempo there, and add the time of the track's beat zero, which is `first_beat_sample` in the mix document divided by 44100 and usually a fraction of a second: 64 beats at 145 beats per minute is 26.5 seconds, plus 0.3 seconds to beat zero, so the anchors meet at 6:37. In a render of this mix, the second track's audio rises above silence at 6:24.5, is twelve decibels down at 6:37, where the anchors meet, and reaches full level at 7:25. The first track keeps playing underneath the whole way, easing down rather than fading to silence, until its file ends at 7:53.5. Its audio stops about a second earlier, around 7:52.5, because the MP3 ends in a second of digital silence.
+The last two times on each line mark the beginning and end of the track's file. The files overlap from 6:10.5 to 7:53.5. To locate the point where the anchors meet, ask for the time of track 2's intro beat.
+
+```sh
+dermixen mix show set.dmx --track 2 --beat 64 --json
+```
+
+Read `cue.seconds` for the time in the rendered mix. The command accounts for tempo changes and the position of beat zero in each file. Here the anchors meet at about 6:37. The second track starts rising before that point and reaches full level after it. The first track plays underneath until its file ends at 7:53.5.
+
+## Follow the fades or center on a beat
+
+```sh
+dermixen render set.dmx blend.wav --handover 2 --audible --before 10 --after 15
+```
+
+This clip starts ten seconds before track 2 rises above the silence threshold and ends fifteen seconds after track 1 fades to silence or reaches the end of its file. `mix show --json` reports those boundaries in `audible_start_seconds` and `audible_end_seconds`. The command uses volume and gain, so silence in the source recording still counts toward the clip.
+
+To hear one minute on either side of a bass change at beat 160 of track 2, center the clip on that beat.
+
+```sh
+dermixen render set.dmx swap.wav --handover 2 --center-beat 160 --for 2:00
+```
 
 ## Render the span to a file
 
