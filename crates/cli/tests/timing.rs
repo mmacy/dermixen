@@ -88,9 +88,8 @@ fn cue_inside_a_ramp_locates_the_rendered_pulse() {
         (16.0, 0.0),
         (20.0, -120.0),
     ]);
-    let mix = Mix {
-        tracks: vec![first, second],
-    };
+    let mut mix = Mix::new();
+    mix.tracks.extend([first, second]);
     std::fs::write(dir.join("set.dmx"), mix.checked_json().unwrap()).unwrap();
     let report = json(&dermixen(
         dir,
@@ -145,9 +144,8 @@ fn a_long_rise_and_a_muted_tail_define_the_clip() {
         outro: Beats(400.0),
     };
     second.volume = levels(&[(32.0, -90.0), (288.0, 0.0)]);
-    let mix = Mix {
-        tracks: vec![first, second],
-    };
+    let mut mix = Mix::new();
+    mix.tracks.extend([first, second]);
     std::fs::write(dir.join("set.dmx"), mix.checked_json().unwrap()).unwrap();
     let render = |options: &[&str]| {
         let mut args = vec!["render", "set.dmx", "out.wav", "--handover", "2", "--json"];
