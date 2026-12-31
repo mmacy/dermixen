@@ -11,7 +11,6 @@ from synth import track, write_wav  # noqa: E402
 from test_grid_check import BPM, HALF_BEAT, run  # noqa: E402
 
 
-@unittest.skip("Grid confidence reports")
 class GridConfidence(unittest.TestCase):
     """Exercise the JSON and text reports with the same synthetic recordings."""
 
@@ -69,3 +68,19 @@ class GridConfidence(unittest.TestCase):
         self.assertLess(result["inliers"], result["detections"])
         self.assertAlmostEqual(result["correction"]["bpm"], BPM, delta=0.02)
         self.assertAlmostEqual(result["correction"]["first_beat"], 0.5, delta=0.04)
+
+    def test_frequent_disagreements_with_the_line_preclude_a_correction(self):
+        """Even a sweep on every check can leave the fitted line unsupported."""
+        import numpy as np
+
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+        import grid_check
+
+        beats = np.arange(22) * 8
+        offsets = np.array([0, 110, -85, 45, -140, 165, -30, 85, -45, 150, -75] * 2)
+        report, _ = grid_check.assess(beats, offsets, [[x] for x in offsets], 22, 0.5, 425)
+        self.assertEqual(report.detections, 22)
+        self.assertLess(report.inliers, 11)
+        self.assertEqual(report.reason, "inconsistent")
+        self.assertFalse(report.reliable)
+        self.assertIsNone(report.correction)

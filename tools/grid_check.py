@@ -14,27 +14,11 @@ folds that difference into one beat, and adds the differences up, the way a
 phase is unwrapped. A check that re-found the kick a whole beat away after a
 breakdown does not read as drift, and a steady drift of any size still adds up
 however far the offsets walk from the grid. The program fits a line through
-the offsets it has added up. The first line of the report gives the offset at
-the first beat, how the offset drifts along the track, how many of the checks
-sit on the line out of every check the program made, and the tempo that would
-remove the drift. The second line says where the kick starts and, when there
-is one kick per beat, which `--first-beat` would move the grid onto the kick.
-
-A grid that holds shows no drift, a fitted tempo within a few thousandths of
-a BPM of the given one, and about three quarters or more of the checks on the
-line, with the rest in stretches that have no kick. An offset near a quarter
-or a half of a beat is a grid whose first beat is off by that much. A drift is
-a tempo that is off, and the fitted tempo is the one to give `mix add --bpm`.
-A check that finds no kick is counted and left off the line, with no entry in
-the listing. A check whose kick sits further from where the previous check
-predicts it than the search reaches, or whose offset misses the fitted line by
-more than the tolerance, is off the line. Those checks are beats with no kick
-under them, as in a breakdown, unless there are many of them along the whole
-stretch, in which case the grid does not describe the track.
-
-Two kick onsets per beat is what a rendered handover contains when its two
-tracks' grids disagree. The report says so and how far apart the two onsets
-sit, instead of picking one of them and calling the other drift.
+the offsets it has added up. The report counts all checks, detections
+and offsets within twenty milliseconds of that line. A well-supported fit
+gives the tempo and first beat that put the sweep twenty milliseconds after
+each beat. Sparse evidence, conflicting offsets or two competing onsets leave
+the correction unset. Use `--json` to read the counts and the decision.
 
 The tempo and the first beat come from the `grid` object that `dermixen
 library query --json` and `dermixen mix show --json` print, as `bpm` and
@@ -51,6 +35,8 @@ It needs the built `dermixen` command, which decodes the audio, and the
 """
 
 import argparse
+from dataclasses import asdict, dataclass
+import json
 import sys
 
 import numpy as np
@@ -317,25 +303,6 @@ def fold(values: np.ndarray, center: float, period: float) -> np.ndarray:
     return center + (values - center + period / 2.0) % period - period / 2.0
 
 
-def circular_center(values: np.ndarray, period: float) -> float:
-    """Where a set of positions sits on the beat, treating the beat as a circle.
-
-    A plain average would put two positions either side of the fold's edge in
-    the middle of the beat instead of at its edge. Averaging them as directions
-    round a circle puts the answer where the positions are.
-
-    Args:
-        values: The positions.
-        period: One beat.
-
-    Returns:
-        A position between minus half a beat and half a beat.
-    """
-    angles = 2.0 * np.pi * values / period
-    direction = np.arctan2(float(np.mean(np.sin(angles))), float(np.mean(np.cos(angles))))
-    return float(direction / (2.0 * np.pi) * period)
-
-
 def offsets(
     pitch: np.ndarray,
     envelope: np.ndarray,
@@ -500,48 +467,96 @@ def onset_clusters(seen: list[list[float]], center: float, period: float) -> lis
     return clusters
 
 
-def onset_line(
+@dataclass(frozen=True)
+class Correction:
+    """The tempo and first beat to give the mix editor together."""
+
+    bpm: float
+    first_beat: float
+    offset_ms: float
+    drift_ms_per_beat: float
+
+
+@dataclass(frozen=True)
+class Report:
+    """Evidence for a grid fit and the correction it supports, if any."""
+
+    checks: int
+    detections: int
+    inliers: int
+    inlier_fraction: float
+    competing_onsets_ms: list[float]
+    reason: str
+    reliable: bool
+    correction: Correction | None
+
+
+def assess(
+    beats: np.ndarray,
+    found: np.ndarray,
     seen: list[list[float]],
-    folded: np.ndarray,
-    on_line: np.ndarray,
+    checks: int,
     first_beat: float,
     period: float,
-) -> str:
-    """Write the line that says where the kick starts, and whether there are two.
-
-    The `--first-beat` the line suggests is moved forward a whole beat at a
-    time until it is at or after the start of the file. A kick that sits
-    further before the grid beat than the grid's first beat sits after the
-    start of the file would otherwise give a negative time, and beat zero
-    cannot fall before the file starts. A kick sits on every beat, so every
-    whole beat later names the same grid.
+) -> tuple[Report, np.ndarray]:
+    """Decide whether the detected kicks support a single tempo and phase.
 
     Args:
-        seen: The sweep starts each check found, in milliseconds.
-        folded: The offset of every check, folded into one beat.
-        on_line: True for each check that sits on the fitted line.
-        first_beat: The first beat the user gave, in seconds.
-        period: One beat, in milliseconds.
+        beats: Absolute beat numbers of the checks with detections.
+        found: Unwrapped offsets from the predicted beats, in milliseconds.
+        seen: Every sweep at each detection, in milliseconds.
+        checks: All checks, including those without a detection.
+        first_beat: Beat zero in seconds on the supplied grid.
+        period: Length of a beat on that grid in milliseconds.
 
     Returns:
-        The line to print.
+        The assessment and an inlier mask for the detected offsets.
     """
-    center = circular_center(folded, period)
-    clusters = onset_clusters(seen, center, period)
-    enough = max(1, int(round(ONSET_SHARE * len(seen))))
-    kicks = [cluster for cluster in clusters if cluster[1] >= enough]
-    if len(kicks) == 2 and abs(gap(kicks[0][0], kicks[1][0], period)) >= APART_MS:
-        low, high = sorted(position for position, _ in kicks)
-        return f"two kick onsets per beat: {low:+.0f} ms and {high:+.0f} ms, {high - low:.0f} ms apart"
-    settled = folded[on_line] if on_line.any() else folded
-    middle = float(np.median(settled))
-    moved = first_beat + (middle - TARGET_MS) / 1000.0
-    while moved < 0.0:
-        moved += period / 1000.0
-    return (
-        f"kick starts {middle:+.0f} ms after the grid beat, one kick onset per beat. "
-        f"--first-beat {moved:.3f} would put it at {TARGET_MS:+.0f} ms"
-    )
+    detections = len(beats)
+    if detections < 2:
+        return (
+            Report(checks, detections, 0, 0.0, [], "insufficient", False, None),
+            np.zeros(detections, dtype=bool),
+        )
+
+    slope, intercept = fit_line(beats, found)
+    on_line = np.abs(found - (slope * beats + intercept)) <= TOLERANCE_MS
+    inliers = int(on_line.sum())
+    fraction = inliers / checks
+
+    # Remove the measured drift before counting separate onsets. Otherwise
+    # the same kick can appear at several places within the beat.
+    aligned = [
+        [value - slope * float(beat) for value in row]
+        for beat, row in zip(beats, seen)
+    ]
+    clusters = onset_clusters(aligned, 0.0, period)
+    common = [at for at, count in clusters if count >= ONSET_SHARE * detections]
+    rivals = sorted({
+        at for at in common
+        if any(abs(gap(at, other, period)) >= APART_MS for other in common)
+    })
+
+    # A break can leave fewer detections than checks. Give missing kicks
+    # more leeway than detected kicks that contradict the fitted line.
+    correction = None
+    if detections < 4 or detections < checks / 2:
+        reason = "insufficient"
+    elif rivals:
+        reason = "ambiguous"
+    elif inliers < 4 or fraction < 0.5 or inliers < 2 * detections / 3 or period + slope <= 0:
+        reason = "inconsistent"
+    else:
+        reason = "reliable"
+        fitted_period = period + slope
+        offset = gap(intercept, 0.0, fitted_period)
+        moved = first_beat + (offset - TARGET_MS) / 1000.0
+        if moved < 0:
+            moved %= fitted_period / 1000.0
+        correction = Correction(60000.0 / fitted_period, moved, offset, slope)
+    return Report(
+        checks, detections, inliers, fraction, rivals, reason, correction is not None, correction
+    ), on_line
 
 
 def main() -> int:
@@ -569,9 +584,10 @@ def main() -> int:
     parser.add_argument("--from", dest="begin", type=int, default=0, metavar="BEAT", help="the first beat (0)")
     parser.add_argument("--to", type=int, required=True, metavar="BEAT", help="the beat to stop before")
     parser.add_argument("--every", type=int, default=8, metavar="BEATS", help="the stride between checks (8)")
+    parser.add_argument("--json", action="store_true", help="print the fit assessment as JSON")
     args = parser.parse_args()
 
-    if args.bpm <= 0:
+    if not np.isfinite(args.bpm) or args.bpm <= 0:
         sys.exit("error: --bpm must be more than zero")
     if args.every < 1:
         sys.exit("error: --every must be at least one beat")
@@ -581,6 +597,8 @@ def main() -> int:
         first_beat = args.first_beat_sample / SAMPLE_RATE
     else:
         first_beat = args.first_beat or 0.0
+    if not np.isfinite(first_beat):
+        sys.exit("error: --first-beat must be finite")
     beat = 60.0 / args.bpm
     count = args.to - args.begin
     if first_beat + args.begin * beat < 0:
@@ -599,38 +617,46 @@ def main() -> int:
     beats, found, seen, checks = offsets(
         instant_frequency(band), band_envelope(band), beat, lead, count, args.every
     )
-    if len(beats) < 2:
-        sys.exit(
-            "error: fewer than two beats in the stretch have a kick to check against. "
-            "A tempo given more than about three percent off the track's own reads the same way, "
-            "because the sweep then smears out of the averaged profile"
-        )
     beats = beats + args.begin
     period = beat * 1000.0
-    slope, intercept = fit_line(beats, found)
-    # Kicks repeat every beat, so an offset of a whole number of beats names
-    # the same grid. Taking those whole beats out of every offset at once
-    # leaves the drift and the residuals as they are and keeps the offsets
-    # near the grid rather than whole beats from it. The offset printed at
-    # `--from` still grows along a stretch whose tempo is off, because that
-    # growth is the drift the report measures.
-    whole = round(intercept / period) * period
-    found = found - whole
-    intercept -= whole
-    residual = found - (slope * beats + intercept)
-    on_line = np.abs(residual) <= TOLERANCE_MS
-    fitted = 60000.0 / (beat * 1000.0 + slope)
+    report, on_line = assess(beats, found, seen, checks, first_beat, period)
+    if args.json:
+        print(json.dumps(asdict(report), allow_nan=False))
+        return 0
+
+    evidence = (
+        f"{report.detections} detections, "
+        f"{report.inliers} of {checks} checks within {TOLERANCE_MS:.0f} ms of the line"
+    )
+    if report.correction is None:
+        print(f"unreliable fit ({report.reason}), {evidence}. No grid correction.")
+        if len(report.competing_onsets_ms) > 2:
+            positions = ", ".join(f"{value:+.0f} ms" for value in report.competing_onsets_ms)
+            print(f"competing kick onsets at {positions}")
+        elif report.competing_onsets_ms:
+            low, high = report.competing_onsets_ms[:2]
+            print(
+                f"two kick onsets per beat: {low:+.0f} ms and {high:+.0f} ms, "
+                f"{abs(gap(low, high, period)):.0f} ms apart"
+            )
+        return 0
+
+    fitted = report.correction.bpm
+    slope = report.correction.drift_ms_per_beat
+    intercept = report.correction.offset_ms
+    fitted_period = period + slope
+    whole = round(float(np.median(found - slope * beats)) / fitted_period)
+    found = found - whole * fitted_period
     print(
         f"kick offset from the grid every {args.every} beats from {args.begin} to {args.to}: "
         f"{slope * args.begin + intercept:+.0f} ms at beat {args.begin}, "
         f"drift {slope * 1000.0:+.1f} ms per 1000 beats, "
-        f"{int(np.sum(on_line))} of {checks} checks within {TOLERANCE_MS:.0f} ms of that line, "
-        f"tempo fits {fitted:.3f} (given {args.bpm:.3f})"
+        f"{evidence}, tempo fits {fitted:.3f} (given {args.bpm:.3f})"
     )
-    # The second line says where on the beat the kick sits, so it reads the
-    # offsets folded back into one beat. The fit above reads them added up.
-    phase = fold(found, circular_center(found, period), period)
-    print(onset_line(seen, phase, on_line, first_beat, period))
+    print(
+        f"kick starts {intercept:+.0f} ms after the grid beat, one kick onset per beat. "
+        f"--first-beat {report.correction.first_beat:.3f} would put it at {TARGET_MS:+.0f} ms"
+    )
     stride = max(1, len(beats) // 12)
     for index in range(0, len(beats), stride):
         note = "" if on_line[index] else "  off the line"
