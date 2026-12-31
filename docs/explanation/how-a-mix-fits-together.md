@@ -18,7 +18,7 @@ The blue `in` line and the orange `out` line on each track's lane are the anchor
 
 The mix has one tempo curve, shown in the mix tempo lane under the tracks, and every track follows it. Each track keeps the tempo analysis found for it, one number for the whole track, and the engine stretches the track from that number to whatever the curve gives. Because every track follows the same curve, two tracks that overlap can't drift apart. Their beats line up because of how they're placed, not because of anything you do to keep them there.
 
-The curve is drawn through nodes, each a tempo at a beat, and between two nodes the tempo changes in a straight line. The mix starts at the first track's own tempo. When a track joins the mix, the preset writes a node on the outgoing track at its outro anchor, at that track's tempo, and a node on the incoming track at the end of the fade, at the incoming track's tempo. The mix ramps from one tempo to the other across the fade and stays there until the next transition. The exception is a cut, which puts a node on each track at its anchor so the tempo changes on the beat.
+Each tempo node sets the playback tempo at one beat. Between nodes the tempo changes in a straight line over time. By default the mix starts at the first track's tempo and ramps to each incoming track's tempo. A default blend makes that change over eight bars. A custom blend spreads it over the whole rise. A cut changes tempo at the aligned anchors. Setting a fixed playback tempo keeps the curve flat across every transition.
 
 Tempo nodes belong to tracks, so they move with a track when you reorder the playlist, and you can add your own anywhere. Type a tempo into **Master BPM** and the mix ramps to it from the playhead on, while everything before the playhead keeps the tempo it had. Nothing you do to the tempo breaks the beatmatch, because the engine re-stretches every track the change touches.
 
@@ -34,14 +34,14 @@ Each track also has a gain, one number in decibels that the app sets from the tr
 
 Tempo isn't one of a track's curves. Tempo belongs to the mix.
 
-## A transition is nothing but nodes
+## How a transition moves with an anchor
 
-When a track joins the mix, a preset writes nodes into the outgoing track and the incoming one: tempo nodes that bring the two to one tempo, volume nodes that fade one out and the other in, and, for a bass swap, low-band nodes that move the bassline across at the middle of the fade. That's all a transition is. There's no transition object behind the nodes, so anything a preset wrote you can drag, add to, or delete in the window like a node you drew yourself.
+A preset writes nodes into the outgoing and incoming tracks. You can drag, add or delete those nodes in the window. When you move an anchor, Dermixen uses the positions of the nodes to decide which ones move with it. For a custom blend, the mix file records the start and end of the rise on the incoming track. Moving the intro anchor shifts the nodes within those bounds together, including any edits you made inside the rise.
 
 Four presets exist. The blend, which is the default, brings the incoming track up from silence eight bars before its intro anchor, has it twelve decibels down at the anchor, and takes it to full level twenty-eight bars after, while the outgoing track plays on to its last sample. The beatmix fades one track out and the other in across a span of whole bars, eight unless you give another. The bass swap is a beatmix that hands the low band across at the middle of the span. The cut has no overlap. [Change a transition](../how-to/change-a-transition.md) shows how to choose one and edit the result, and [the project file](../project-file.md#transitions) lists every node each preset writes.
 
 ## What the mix file doesn't contain
 
-The mix document contains what a render needs and nothing else. Tags, key, phrase analysis, and loudness live in [the library](../library.md), and the app looks them up by the hash of the track's file. The document names each track by its path and by that hash. The path is where the file was last seen, and the hash is how the app finds a file again after you move it. [Relink moved files](../how-to/relink-moved-files.md) covers what to do when a file moves.
+Tags, key, phrase analysis, and loudness live in [the library](../library.md), and the app looks them up by the hash of the track's file. The document names each track by its path and by that hash. The path is where the file was last seen, and the hash is how the app finds a file again after you move it. [Relink moved files](../how-to/relink-moved-files.md) covers what to do when a file moves.
 
 The document has no audio in it either. If you send someone the mix file, they need the tracks too.

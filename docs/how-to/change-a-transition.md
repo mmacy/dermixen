@@ -1,6 +1,6 @@
 # Change a transition
 
-A transition is nothing more than nodes: two tempo nodes that bring the tracks to one tempo, and the volume and EQ nodes that fade one track out and the other in. You choose what `mix add` writes when a track joins the mix, and you edit the nodes afterwards in the window or in the file.
+Use `mix add` to choose how one track hands over to the next. You can edit the volume, EQ and tempo nodes afterwards in the window or in the file.
 
 ## Choose a preset when adding a track
 
@@ -8,14 +8,25 @@ A transition is nothing more than nodes: two tempo nodes that bring the tracks t
 dermixen mix add set.dmx track.mp3 --preset bass-swap --bars 16
 ```
 
-Four presets exist:
+Choose one of four presets. In a mix with a fixed playback tempo, each preset leaves the tempo unchanged.
 
-- `blend`, the default: the incoming track rises from silence eight bars before its intro anchor, is twelve decibels down at the anchor, and reaches full level twenty-eight bars after it, while the outgoing track plays on to its last sample, easing down to seven decibels below full level there rather than fading out. The mix tempo ramps from the outgoing track's tempo to the incoming track's over the first eight bars after the anchors. EQ is left alone. The shape is fixed, so `--bars` does not change it, and it needs twenty-eight bars between the outgoing track's anchors.
+- `blend`, the default: the incoming track rises from silence eight bars before its intro anchor, is twelve decibels down at the anchor, and reaches full level twenty-eight bars after it, while the outgoing track plays on to its last sample, easing down to seven decibels below full level there rather than fading out. The mix tempo ramps from the outgoing track's tempo to the incoming track's over the first eight bars after the anchors. EQ is left alone. This default shape needs twenty-eight bars between the outgoing track's anchors. Use `--blend-bars` for a custom rise and bass exchange.
 - `beatmix`: the mix tempo ramps from the outgoing track's tempo to the incoming track's across the span, the outgoing track fades out over the span, and the incoming track fades in over it. EQ is left alone.
 - `bass-swap`: everything `beatmix` writes, and the low band is handed from the outgoing track to the incoming one at the middle of the span. Only the outgoing bassline is heard before the swap and only the incoming one after it.
 - `cut`: no overlap. The outgoing track goes silent at its outro anchor over a quarter beat, and the incoming track starts at its intro anchor over a quarter beat. The tempo changes at that beat rather than ramping.
 
 `--bars` sets the span of `beatmix` and `bass-swap` in whole bars (four beats each), eight if omitted. The span runs from the outgoing track's outro anchor, so a longer span ends later: with `--bars 16` the fade that starts at beat 960 of the outgoing track ends at beat 1024 instead of 992. The option also moves the outro anchor of the track being added, whichever preset is chosen, earlier by four beats for every bar beyond eight and later by four beats for every bar short of it, so that the transition out of this track, when the next track is added with the same length, still ends where analysis chose.
+
+## Move a long blend to a different phrase
+
+Suppose the mix has one track and you want the next track to rise over 48 bars. Allow at least 192 beats between each track's anchors. Leave enough of the outgoing file after its outro anchor for the fade.
+
+```sh
+dermixen mix add set.dmx next.wav --intro 128 --outro 512 --blend-bars 48 --swap-beats 96 --hold-mids
+dermixen mix move-anchor set.dmx 2 --intro 160
+```
+
+The first command starts the rise at beat 128, trades basslines at beat 224 and brings the incoming volume and mids to full level at beat 320. The second command shifts the whole rise 32 beats later on track 2. The bass changes at beat 256 and the rise ends at beat 352. The outro stays at beat 512.
 
 ## Set the anchors by hand
 
@@ -31,7 +42,7 @@ dermixen mix add set.dmx track.mp3 --intro 64 --outro 896
 dermixen mix move-anchor set.dmx 3 --outro 960
 ```
 
-The track is named by its position, counting from one, and the nodes of the anchor's transition move with it, as they do when the anchor is dragged in the window. Moving the last track's outro anchor before adding the next track is how the handover into that track is placed on the bar the outgoing track's structure calls for. Every node of a blend's rise moves with the intro anchor, so `mix move-anchor --intro` places a blend's intro anchor as well as `--intro` on `mix add` does. `docs/cli.md` gives the rules under "mix move-anchor".
+Choose the track by its position, counting from one. Move the last track's outro anchor before adding the next track to choose where the handover begins. The [anchor movement rules](../cli.md#mix-move-anchor) also apply when you drag an anchor in the window.
 
 ## Insert a track between two others
 
