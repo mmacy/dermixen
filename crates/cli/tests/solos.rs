@@ -63,7 +63,8 @@ fn fixture(dir: &Path, keylock: bool) -> Mix {
     }
     b.volume = volume(&[(2.0, -90.0), (4.0, -3.0), (7.0, -3.0), (8.0, -90.0)]);
     b.eq.mid = volume(&[(0.0, -35.0)]);
-    let mix = Mix { tracks: vec![a, b] };
+    let mut mix = Mix::new();
+    mix.tracks = vec![a, b];
     fs::write(dir.join("set.dmx"), mix.to_json()).unwrap();
     mix
 }
