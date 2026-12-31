@@ -49,6 +49,7 @@ fn wait_for(decoding: &Decoding) -> Result<Arc<dermixen_media::Audio>, String> {
 fn a_mix(hash: ContentHash, path: &Path) -> Mix {
     Mix {
         tracks: vec![Track {
+            custom_blend: None,
             path: path.to_path_buf(),
             hash,
             length: Samples(44_100),

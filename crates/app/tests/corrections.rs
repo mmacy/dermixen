@@ -16,6 +16,7 @@ use dermixen_testkit::synth;
 fn a_written_correction_is_read_back_by_the_ground_truth_loader() {
     let dir = tempfile::tempdir().unwrap();
     let track = Track {
+        custom_blend: None,
         path: PathBuf::from("/music/goa/Etnica - Alpha.mp3"),
         hash: ContentHash([0xab; 32]),
         length: Samples(20 * 44_100),

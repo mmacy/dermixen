@@ -9,6 +9,7 @@ use dermixen_core::{
 
 fn track(bpm: f64, intro: f64, outro: f64) -> Track {
     Track {
+        custom_blend: None,
         path: PathBuf::from("synthetic"),
         hash: ContentHash([0; 32]),
         length: Samples(10_000_000),

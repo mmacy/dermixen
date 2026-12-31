@@ -5305,6 +5305,7 @@ mod tests {
     fn a_mix_naming(hash: ContentHash, path: &Path) -> Mix {
         Mix {
             tracks: vec![dermixen_core::Track {
+                custom_blend: None,
                 path: path.to_path_buf(),
                 hash,
                 length: Samples(44_100),

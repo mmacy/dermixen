@@ -50,6 +50,27 @@ pub struct EqEnvelopes {
     pub high: Envelope,
 }
 
+/// The inclusive bounds of a custom incoming rise in track beats.
+///
+/// A grid correction keeps both ends at their original times in the audio,
+/// even when the new grid puts those times between whole beats.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomBlend {
+    /// The start of the rise, at the intro anchor before any grid correction.
+    pub start_beat: Beats,
+    /// The end of the rise, where the incoming volume reaches unity.
+    pub end_beat: Beats,
+}
+
+/// A present field must contain a complete interval. Only omission gives
+/// the default anchor movement.
+fn read_blend<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<CustomBlend>, D::Error> {
+    CustomBlend::deserialize(deserializer).map(Some)
+}
+
 /// One track in a mix.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -65,6 +86,13 @@ pub struct Track {
     pub grid: BeatGrid,
     /// Where the track joins its neighboring tracks.
     pub anchors: Anchors,
+    /// The nodes that move with the intro anchor of a custom blend.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "read_blend"
+    )]
+    pub custom_blend: Option<CustomBlend>,
     /// Whether to keep the track's pitch when its speed changes.
     pub keylock: bool,
     /// A gain applied to the whole track on top of its volume envelope,
@@ -356,6 +384,29 @@ pub(crate) fn check_track(index: usize, track: &Track) -> Result<(), MixFileErro
             });
         }
         check_beat(|| named(field), beat)?;
+    }
+    if let Some(blend) = track.custom_blend {
+        check_beat(|| named("custom_blend.start_beat"), blend.start_beat)?;
+        check_beat(|| named("custom_blend.end_beat"), blend.end_beat)?;
+        // The grid editor rounds anchors to whole beats but keeps the
+        // exact source times of the automation nodes.
+        if (blend.start_beat - track.anchors.intro).0.abs() > 0.5 {
+            return Err(MixFileError {
+                field: named("custom_blend.start_beat"),
+                message: "the rise must start within half a beat of the intro anchor".to_owned(),
+            });
+        }
+        let span = blend.end_beat - blend.start_beat;
+        if span <= Beats::ZERO || span > MAX_BEAT || blend.end_beat.0 > track.anchors.outro.0 + 0.5
+        {
+            return Err(MixFileError {
+                field: named("custom_blend.end_beat"),
+                message: format!(
+                    "the rise must end after its start, last at most {} beats and finish no later than half a beat past the outro anchor",
+                    MAX_BEAT.0
+                ),
+            });
+        }
     }
     check_level(|| named("gain_db"), track.gain)?;
     for (curve, envelope) in [
@@ -751,6 +802,7 @@ mod tests {
     /// A track that a mix can be built from, with every value valid.
     fn a_track() -> Track {
         Track {
+            custom_blend: None,
             path: PathBuf::from("/Users/dermixenuser/audio/goa/track.mp3"),
             hash: ContentHash([0; 32]),
             length: Samples(44_100),

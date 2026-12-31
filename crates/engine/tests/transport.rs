@@ -40,6 +40,7 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// A track whose grid starts at its first sample.
 fn track(audio: &Audio, bpm: f64, intro: f64, outro: f64) -> Track {
     Track {
+        custom_blend: None,
         path: PathBuf::from("synthetic"),
         hash: ContentHash([0; 32]),
         length: audio.len(),

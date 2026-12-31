@@ -30,6 +30,7 @@ fn envelope(nodes: &[(f64, f64)]) -> Envelope {
 /// A track whose grid starts at its first sample.
 fn track(audio: &Audio, bpm: f64, intro: f64, outro: f64, tempo: &[(f64, f64)]) -> Track {
     Track {
+        custom_blend: None,
         path: PathBuf::from("synthetic"),
         hash: ContentHash([0; 32]),
         length: audio.len(),

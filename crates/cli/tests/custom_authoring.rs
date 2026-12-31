@@ -152,7 +152,6 @@ fn a_constant_mix_tempo_changes_the_pitch_of_each_unlocked_track() {
 }
 
 #[test]
-#[ignore = "Move every node of a saved custom blend with its intro anchor"]
 fn moving_a_saved_custom_blend_keeps_its_shape_and_the_next_transition() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use dermixen_core::files::{LARGEST_DOCUMENT, read_text, write_atomically};
 use dermixen_core::{
     Anchor, Anchors, BEATS_PER_BAR, Beats, Bpm, Decibels, Edit, EditError, Envelope, EqEnvelopes,
-    MAX_BEAT, Mix, Preset, Settings, Track, apply, apply_edit, clear_incoming, clear_outgoing,
+    MAX_BEAT, Mix, Preset, Settings, Track, apply, apply_edit, clear_outgoing,
     fits_between_the_anchors, leveling_gain, outro_for, span_of,
 };
 use dermixen_library::TrackRecord;
@@ -344,6 +344,10 @@ fn check_fit(outgoing: &Track, preset: Preset) -> Result<(), String> {
                 outgoing.anchors.outro.0
             )
         }
+        EditError::NodeInTheWay { at } => format!(
+            "the cut would overlap the custom rise ending at beat {} of {}. Move the outro later.",
+            at.0, outgoing.path.display()
+        ),
         other => other.to_string(),
     })
 }
@@ -548,6 +552,7 @@ pub fn build_track(
         None => leveling_for(record),
     };
     Ok(Track {
+        custom_blend: None,
         path,
         hash: record.hash,
         length: record.length,
@@ -617,7 +622,8 @@ pub fn join(document: &mut Mix, at: usize, track: Track, preset: Preset) -> Resu
             .last_mut()
             .expect("the track just added is the last of this half");
         if goes_between_two_tracks {
-            clear_incoming(&mut later[0]);
+            let has_next = later.len() > 1;
+            dermixen_core::edit::clear_incoming_with_neighbor(&mut later[0], has_next);
         }
         apply(preset, outgoing, &mut later[0]);
     }
@@ -699,10 +705,8 @@ pub fn set_tempo(mix: &Path, bpm: f64, json: bool) -> Result<(), String> {
 /// music. The pair the track ends up with must leave the outro anchor after
 /// the intro anchor, and the two moves are made in whichever order keeps
 /// that true along the way, so `--intro` and `--outro` given together are
-/// judged as a pair. Whether the transitions still fit between the new
-/// anchors is not checked, as the window does not check it: a track whose
-/// span becomes shorter than its transitions plays them overlapping, and
-/// `mix show` prints the anchors every track has now. The document is
+/// judged as a pair. A custom rise must still fit before its outro.
+/// The document is
 /// rewritten once, after both moves, so a move that is refused leaves it as
 /// it was.
 pub fn move_anchor(
@@ -735,7 +739,12 @@ pub fn move_anchor(
     // intro anchor the track has at that moment, and the intro anchor's move
     // likewise. One of the two orders always keeps the pair in order along
     // the way when the final pair is in order, and this is which.
-    let outro_first = after.outro.0 > now.intro.0;
+    let outro_first = if document.tracks[position].custom_blend.is_some() {
+        // Make room for the entire rise before moving the other anchor.
+        after.outro >= now.outro
+    } else {
+        after.outro > now.intro
+    };
     let moves = [
         (Anchor::Outro, outro, outro_first),
         (Anchor::Intro, intro, !outro_first),
@@ -806,6 +815,7 @@ mod tests {
     /// A track with the anchors of the two-track mix the tests build.
     fn a_track() -> Track {
         Track {
+            custom_blend: None,
             path: PathBuf::from("/music/a.wav"),
             hash: ContentHash([0; 32]),
             length: Samples(882_000),
@@ -1007,7 +1017,7 @@ mod tests {
         assert_eq!(outgoing_cleared.tempo.len(), 1);
 
         let mut incoming_cleared = track;
-        clear_incoming(&mut incoming_cleared);
+        dermixen_core::clear_incoming(&mut incoming_cleared);
         let left: Vec<f64> = incoming_cleared
             .volume
             .nodes()

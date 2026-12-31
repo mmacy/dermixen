@@ -26,6 +26,7 @@ use dermixen_media::{Audio, Overview};
 
 fn track(name: &str, byte: u8, seconds: i64, intro: f64, outro: f64) -> Track {
     Track {
+        custom_blend: None,
         path: PathBuf::from(name),
         hash: ContentHash([byte; 32]),
         length: Samples(seconds * 44_100),

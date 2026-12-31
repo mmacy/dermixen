@@ -28,6 +28,7 @@ fn kicks_file(dir: &Path, relative: &str, bpm: f64) -> PathBuf {
 /// A track of a mix that names `path` and the hash of its bytes.
 fn track_of(path: &Path) -> Track {
     Track {
+        custom_blend: None,
         path: path.to_path_buf(),
         hash: hash_file(path).unwrap(),
         length: Samples(20 * 44_100),

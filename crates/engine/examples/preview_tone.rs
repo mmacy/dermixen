@@ -28,6 +28,7 @@ fn main() {
 
     let tone = synth::sine(440.0, 0.3, Seconds(2.0));
     let track = Track {
+        custom_blend: None,
         path: PathBuf::from("a 440 hertz tone"),
         hash: ContentHash([0; 32]),
         length: tone.len(),

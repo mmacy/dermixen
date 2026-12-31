@@ -252,6 +252,7 @@ fn compatible_titles(panel: &LibraryPanel) -> Vec<String> {
 
 fn track(name: &str, byte: u8, seconds: i64, intro: f64, outro: f64) -> Track {
     Track {
+        custom_blend: None,
         path: PathBuf::from(name),
         hash: ContentHash([byte; 32]),
         length: Samples(seconds * 44_100),
@@ -1132,6 +1133,7 @@ fn inserting_a_row_builds_the_track_with_the_presets_outro() {
         .insert_edit(lsd, 1, Preset::Beatmix { bars: 16 })
         .expect("LSD's row exists");
     let expected = Track {
+        custom_blend: None,
         path: PathBuf::from("/music/lsd.mp3"),
         hash: ContentHash([1; 32]),
         length: Samples(300 * 44_100),

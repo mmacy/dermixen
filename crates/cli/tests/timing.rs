@@ -23,6 +23,7 @@ fn track(dir: &Path, seconds: usize, intro: f64, outro: f64, marker: Option<usiz
     }
     write_wav(&path, &audio, WavDepth::Int16).unwrap();
     Track {
+        custom_blend: None,
         hash: hash_file(&path).unwrap(),
         path,
         length: audio.len(),

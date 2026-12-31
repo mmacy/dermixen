@@ -11,7 +11,7 @@
 
 use crate::anchors::Anchors;
 use crate::envelope::EnvelopeNode;
-use crate::mix::Track;
+use crate::mix::{CustomBlend, Track};
 use crate::tempo::TempoNode;
 use crate::units::{Beats, Decibels};
 
@@ -70,6 +70,7 @@ fn fade_out(start: Beats, span: Beats) -> [EnvelopeNode; 6] {
 /// least one, since a span of zero beats collapses each fade to a single node
 /// at full level.
 pub fn beatmix(outgoing: &mut Track, incoming: &mut Track, bars: u32) {
+    incoming.custom_blend = None;
     let span = Beats::from_bars(f64::from(bars));
 
     tempo_ramp(outgoing, incoming, span);
@@ -278,6 +279,10 @@ fn custom_blend(
 ) {
     let intro = incoming.anchors.intro;
     let outro = outgoing.anchors.outro;
+    incoming.custom_blend = Some(CustomBlend {
+        start_beat: intro,
+        end_beat: intro + span,
+    });
     tempo_ramp(outgoing, incoming, span);
     exchange_lows(outgoing, incoming, swap);
 
@@ -328,6 +333,7 @@ fn custom_blend(
 /// nodes land on one mix beat, the layout keeps them in playlist order, and
 /// the later node, the incoming track's, is the tempo at that beat.
 fn cut(outgoing: &mut Track, incoming: &mut Track) {
+    incoming.custom_blend = None;
     let quarter_beat = Beats(0.25);
 
     set_tempo_node(
@@ -467,6 +473,7 @@ const BLEND_EASE_MIN_TAIL: Beats = Beats(4.0);
 /// node is left alone, as with [`beatmix`], and EQ envelopes are not
 /// touched.
 pub fn blend(outgoing: &mut Track, incoming: &mut Track) {
+    incoming.custom_blend = None;
     set_tempo_node(
         &mut outgoing.tempo,
         TempoNode {

@@ -1182,6 +1182,7 @@ mod tests {
     fn one_track() -> (Mix, Audio) {
         let audio = synth::kicks(Bpm(130.0), Seconds::ZERO, Seconds(20.0));
         let track = Track {
+            custom_blend: None,
             path: std::path::PathBuf::from("synthetic"),
             hash: ContentHash([0; 32]),
             length: audio.len(),

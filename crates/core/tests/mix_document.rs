@@ -345,6 +345,7 @@ fn tracks() -> impl Strategy<Value = Track> {
             )| {
                 let (low, mid, high) = eq;
                 Track {
+                    custom_blend: None,
                     path: PathBuf::from("/Users/dermixenuser/audio/goa/流体動力").join(name),
                     hash: ContentHash(hash),
                     length: Samples(length),
