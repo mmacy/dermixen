@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>Auditioner</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #101614;
+      color: #eff3e9;
+      margin: auto;
+      max-width: 980px;
+      font: 15px/1.4 system-ui;
+      padding: 0 18px 70px;
+    }
+    header {
+      padding: 28px 0 12px;
+    }
+    h1 {
+      font-size: 32px;
+      letter-spacing: -1px;
+      margin: 0;
+    }
+    small,
+    .sub {
+      color: #aebdb7;
+    }
+    aside {
+      position: sticky;
+      top: 0;
+      background: #101614;
+      z-index: 1;
+      padding: 10px 0 12px;
+    }
+    section {
+      background: #1b2823;
+      border-radius: 16px;
+      padding: 15px;
+    }
+    button,
+    a {
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+    }
+    button {
+      font-size: 14px;
+      padding: 7px 11px;
+      border: 1px solid #45564f;
+      border-radius: 8px;
+      background: transparent;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    button:hover:enabled {
+      background: #394842;
+    }
+    button:focus-visible {
+      outline: 2px solid #fff;
+    }
+    .line,
+    .tools,
+    article {
+      display: flex;
+      gap: 7px;
+      align-items: center;
+    }
+    .line {
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .tools {
+      flex-wrap: wrap;
+    }
+    .live,
+    .live b,
+    a,
+    #count {
+      color: #c0e99d;
+    }
+    #now {
+      font-size: 17px;
+    }
+    audio {
+      width: 100%;
+      height: 36px;
+      margin-top: 10px;
+    }
+    article {
+      padding: 12px 0;
+      border-bottom: 1px solid #28352e;
+    }
+    .num {
+      font: 13px monospace;
+      color: #a5b4aa;
+    }
+    .song {
+      flex: 1;
+      text-align: left;
+      border: 0;
+      display: grid;
+      padding: 3px 7px;
+    }
+    .song b {
+      font-size: 15px;
+    }
+    .dur {
+      color: #9eb3a8;
+      font: 13px monospace;
+      margin-right: 10px;
+    }
+    button[aria-pressed="true"] {
+      background: #c0e99d;
+      color: #132419;
+    }
+    .go[aria-pressed="true"] {
+      background: #ffb597;
+      color: #3b170a;
+    }
+    .live .num {
+      color: #c0e99d;
+    }
+    #summary {
+      background: #1b2823;
+      color: inherit;
+      width: 100%;
+      margin-top: 8px;
+      padding: 8px;
+    }
+    footer {
+      padding: 20px 0;
+    }
+    p {
+      margin: 5px 0;
+    }
+    a {
+      font-size: 14px;
+    }
+    @media (max-width: 620px) {
+      body {
+        padding: 0 10px 55px;
+      }
+      .dur {
+        display: none;
+      }
+      article {
+        gap: 4px;
+        display: grid;
+        grid-template-columns: 24px minmax(0, 1fr) auto auto;
+      }
+      .song {
+        overflow-wrap: anywhere;
+      }
+      button {
+        padding: 7px;
+      }
+      h1 {
+        font-size: 26px;
+      }
+      #now {
+        font-size: 15px;
+      }
+      section {
+        padding: 10px;
+      }
+    }
+  </style>
+  <header>
+    <div class="line">
+      <h1>Auditioner</h1>
+      <a href="Quick-listen.mp3">Quick listen · all tracks</a>
+    </div>
+    <p class="sub">
+      <a href="All.m3u8">Solo playlist</a> · Set order and playback speed
+    </p>
+    <p>
+      Choose a title to play from its entry. Use the timeline to jump anywhere
+      in the track. Click a vote again to clear it.
+    </p>
+  </header>
+  <aside>
+    <section>
+      <div class="line">
+        <b id="now"></b>
+        <div class="tools">
+          <button id="prev">Previous</button><button id="next">Next</button>
+        </div>
+      </div>
+      <audio controls preload="metadata"></audio>
+      <div class="line">
+        <span id="count" aria-live="polite"></span
+        ><button id="copy">Copy picks</button>
+      </div>
+      <textarea id="summary" readonly hidden aria-label="Your picks"></textarea>
+    </section>
+  </aside>
+  <main></main>
+  <footer class="sub">
+    Use Copy picks to share your decisions. Unmarked tracks stay undecided.
+  </footer>
+  <script>
+    const review = REVIEW_DATA;
+    document.title = review.title + " · Auditioner";
+    document.querySelector("h1").textContent = "Auditioner · " + review.title;
+    const tracks = review.tracks,
+      $ = (q) => document.querySelector(q),
+      player = $("audio"),
+      pad = (n) => String(n).padStart(2, "0"),
+      stamp = (s) => Math.floor(s / 60) + ":" + pad(s % 60);
+    let i = 0,
+      votes = {};
+    const storage = "dermixen-review-" + review.id;
+    const key = (k) => tracks[k].n + "-" + tracks[k].hash;
+    try {
+      const saved = JSON.parse(localStorage.getItem(storage) || "{}");
+      tracks.forEach((_, k) => {
+        if (["Keep", "Cut"].includes(saved[key(k)]))
+          votes[key(k)] = saved[key(k)];
+      });
+    } catch (e) {}
+    function cue(k, play = true) {
+      if (k < 0 || k >= tracks.length) return;
+      const t = tracks[k];
+      if (k !== i || !player.getAttribute("src")) {
+        player.src = t.file;
+      }
+      i = k;
+      player.currentTime = 0;
+      $("#now").textContent = pad(t.n) + "   " + t.artist + " – " + t.title;
+      $("#prev").disabled = !i;
+      $("#next").disabled = i === tracks.length - 1;
+      document
+        .querySelectorAll("article")
+        .forEach((r, j) => r.classList.toggle("live", i === j));
+      if (play)
+        player.play().catch((e) => {
+          if (e.name !== "AbortError")
+            $("#now").textContent = "Press play to resume · " + t.title;
+        });
+    }
+    function count() {
+      $("#copy").disabled = !Object.keys(votes).length;
+      $("#count").textContent =
+        Object.keys(votes).length + " of " + tracks.length + " reviewed";
+      $("#summary").hidden = true;
+      $("#copy").textContent = "Copy picks";
+    }
+    function button(el, text, fn, cls = "") {
+      const b = document.createElement("button");
+      b.className = cls;
+      b.textContent = text;
+      b.onclick = fn;
+      el.append(b);
+      return b;
+    }
+    tracks.forEach((t, k) => {
+      const r = document.createElement("article");
+      $("main").append(r);
+      r.innerHTML = '<span class="num">' + pad(t.n) + "</span>";
+      const song = button(r, "", () => cue(k), "song");
+      song.innerHTML = "<b></b><small></small>";
+      song.firstChild.textContent = t.title;
+      song.lastChild.textContent = t.artist;
+      r.insertAdjacentHTML(
+        "beforeend",
+        '<span class="dur">' + stamp(t.duration) + "</span>"
+      );
+      for (const v of ["Keep", "Cut"]) {
+        const b = button(
+          r,
+          v,
+          () => {
+            if (votes[key(k)] === v) delete votes[key(k)];
+            else votes[key(k)] = v;
+            try {
+              localStorage.setItem(storage, JSON.stringify(votes));
+            } catch (e) {
+              $("footer").textContent =
+                "Local storage unavailable. Copy your picks before closing this page.";
+            }
+            r.querySelectorAll("[aria-pressed]").forEach((x) =>
+              x.setAttribute("aria-pressed", votes[key(k)] === x.textContent)
+            );
+            count();
+          },
+          v === "Cut" ? "go" : "stay"
+        );
+        b.setAttribute("aria-pressed", votes[key(k)] === v);
+        b.setAttribute("aria-label", v + " " + t.title);
+      }
+    });
+    $("#copy").onclick = async () => {
+      const text = [
+        review.title,
+        ...tracks.flatMap((t, k) =>
+          votes[key(k)]
+            ? [
+                votes[key(k)] +
+                  " " +
+                  pad(t.n) +
+                  " – " +
+                  t.artist +
+                  " – " +
+                  t.title,
+              ]
+            : []
+        ),
+      ].join("\n");
+      try {
+        await navigator.clipboard.writeText(text);
+        $("#copy").textContent = "Copied";
+      } catch (e) {
+        $("#summary").hidden = false;
+        $("#summary").value = text;
+        $("#summary").select();
+      }
+    };
+    $("#prev").onclick = () => cue(i - 1);
+    $("#next").onclick = () => cue(i + 1);
+    player.onended = () => cue(i + 1);
+    count();
+    cue(0, false);
+  </script>
+</html>
