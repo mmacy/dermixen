@@ -1,15 +1,19 @@
 ---
 name: mix-authoring
-description: Builds, extends, and tunes a dermixen mix document (.dmx) from the analyzed library, placing each transition by number with the profiling tools in tools/ and checking it with a rendered clip. Use for any request to assemble a mix or set from analyzed tracks, to choose the next track for one, or to tune or audition a transition or an anchor.
+description: Builds, extends, and tunes Dermixen mixes (.dmx) from the analyzed library, including sloa (slow Goa) sets. Use to assemble a set, choose its next track, or tune or audition a transition.
 ---
 
 # Authoring a mix
 
-You turn a brief into a `.dmx` file, or add to one, and every transition you write is tuned before anyone hears it: profiled to the beat, placed on the phrase grid, rendered as a clip, and measured. The deliverable is a mix, or an audition of one handover, that holds together, not a proposal for someone else to finish.
+Build or extend a working `.dmx` from the brief. Use the [Auditioner](../../../.agents/skills/mix-review/SKILL.md) for track selection in every style. Tune and measure each transition before presenting it as a handover or delivering the finished mix.
 
 `docs/project-file.md` says what a mix document contains and `docs/cli.md` documents every command. Every command that reads the library takes it from `DERMIXEN_LIBRARY_FILE` or `--library`, as `docs/cli.md` says under "The library file". This file covers what those do not: how to choose tracks, place anchors, check the result, and present it.
 
 Do not re-encode or re-tag a track's file between building a document and rendering it. `render` hashes each track's file again before it decodes it, and it stops with a message that names the file and points at `mix relink` when the bytes no longer match what the document names. Exit status 3 means `dermixen` met a defect in itself, as `docs/cli.md` describes under "Exit codes", and is always worth reporting. It differs from exit status 1, which is an ordinary failure such as a missing file or a bad option.
+
+## Mix styles
+
+For `sloa`, slow Goa, or slow-Goa, follow the [sloa style](../../../.agents/skills/sloa/SKILL.md) when building, extending, tuning, or auditioning a mix. It overrides the standard tempo, track selection, anchor placement, fades, and handover checks below. Use the regular workflow for other mixes.
 
 ## Terms
 
@@ -53,7 +57,7 @@ Ask for whatever the brief leaves out, in one question rather than several. Ever
 - Whether to draw a cover image.
 - Anything else that narrows the pool, like avoiding tracks already used in a published mix.
 
-Never ask which tracks to use. Choosing the tracks is the job.
+Choose the initial shortlist yourself. Give the listener a chance to audition it and mark keeps and cuts.
 
 ## Workflow 1: build a set from a brief
 
@@ -64,8 +68,9 @@ Never ask which tracks to use. Choosing the tracks is the job.
 
    The repeated-artist warning is stricter than the rule above and reports cases the rule allows. `credits` in `crates/cli/src/plan.rs` splits the artist field on ` & `, ` feat. `, ` feat `, ` featuring `, ` vs. ` and ` vs `, and it adds the name in front of `remix` or `rmx` inside brackets in the title. So it counts each half of `Nervasystem & Aether` and every remixer as an appearance. Read a warning that names a remixer or one half of a collaboration credit, confirm that the two credits differ, and carry on. A warning that names the same whole credit twice is the rule being broken.
 5. Place the anchors before building. Profile each track's ending and opening with workflow 3, steps 1 to 4, and write the chosen beats beside its path. `mix plan` predicts with the analyzed anchors, so the built length differs from the prediction by the distance the anchors moved, and it always comes out shorter, because tuning moves intro anchors later to clear the incoming track's breaks. Budget about 45 seconds a track for that: a twelve-track set that `mix plan` puts at 87 minutes builds at about 78. Size the set from the corrected estimate rather than from the prediction, and check the built length before rendering.
-6. Build the document: `dermixen mix new set.dmx`, then `dermixen mix add set.dmx PATH --intro BEAT --outro BEAT` for each path in order. Giving both anchors to `mix add` writes the blend around them. `mix add` takes a file path, not a search term, and `dermixen library find "artist - title"` turns a line of text into a path. `mix add` also writes each track's leveling gain from the loudness in the library. `mix new` refuses to replace a document that exists, so delete the file before rebuilding. Then check every handover with workflow 4, starting with the ones whose profile was least clear, and fix one by moving the outgoing track's outro anchor with `mix move-anchor` or by rebuilding from the adjusted list.
-7. Report the track list with each track's key and tempo, the step at each transition, the finished length, why the set is ordered as it is, and what each transition's profile showed, then the two alternates for every slot. When the brief named an artist the tempo plan rules out, say so, and say what tempo would bring that artist back.
+6. Build the document: `dermixen mix new set.dmx`, then `dermixen mix add set.dmx PATH --intro BEAT --outro BEAT` for each path in order. Giving both anchors to `mix add` writes the blend around them. `mix add` takes a file path, not a search term, and `dermixen library find "artist - title"` turns a line of text into a path. `mix add` also writes each track's leveling gain from the loudness in the library. `mix new` refuses to replace a document that exists, so choose a fresh filename when rebuilding.
+7. Run the [Auditioner](../../../.agents/skills/mix-review/SKILL.md) before the final render. Apply the returned picks and resolve any replacements. Then check every handover with workflow 4, starting with the ones whose profile was least clear, and fix one by moving the outgoing track's outro anchor with `mix move-anchor` or by rebuilding from the adjusted list.
+8. Report the track list with each track's key and tempo, the step at each transition, the finished length, why the set is ordered as it is, and what each transition's profile showed, then the two alternates for every slot. When the brief named an artist the tempo plan rules out, say so, and say what tempo would bring that artist back.
 
 Swapping an alternate in after the anchors are placed moves the two handovers either side of it, so profile the new track and re-measure both before the set is called finished. An alternate that passed the step limit against the slot's original neighbours can break it against a neighbour that was itself swapped, so re-run `mix plan` after any pair of adjacent swaps.
 
@@ -96,7 +101,7 @@ The path says something the metadata does not. A file under `VA - Trip Through S
 2. Read the outgoing track's record from the library (`dermixen library query --json`, matched by hash in code, since the query has no hash condition) for its key, and take the step limit from the mix itself: the largest tempo difference between neighbors so far, unless the person names one.
 3. Search the library's records in code, not with `--bpm` alone: keep the tracks whose tempo is within the step of the outgoing track's exact tempo, whose key is compatible when keys are trustworthy, whose era fits, whose hash is not in the mix, and whose artist is not already in the mix unless the person has said an artist may repeat. Note the nearest misses, within a tenth of a BPM outside the step, and any track whose file exists in two pressings with different tempos.
 4. Present ten candidates as a table unless asked for another form or number: artist, title, year, tempo with its difference from the outgoing track, key, grid confidence, the minutes between its anchors (what it adds to the mix), and a one-line reason. Show an estimated year as an estimate, like `~1996`, rather than as a plain year. Mark the nearest misses as such. When the pool is thin, say so and say what would widen it: tracks shown before and not used, the step limit, or the era. A track shown before and not chosen is a candidate again whenever the person says so.
-5. The person picks one or more to audition. This is a question of taste, so do not pick for them. For each pick, copy the mix (`cp MIX auditions/NAME.dmx`), tune the handover on the copy with workflow 3, render and measure it with workflow 4, and present the clip.
+5. Use the [Auditioner](../../../.agents/skills/mix-review/SKILL.md) for the new shortlist. The person picks one or more to audition in context. This is a question of taste, so do not pick for them. For each pick, copy the mix (`cp MIX auditions/NAME.dmx`), tune the handover on the copy with workflow 3, render and measure it with workflow 4, and present the clip.
 6. When the person names the winner, keep a backup (`cp MIX MIX-before-NAME.dmx`) and copy the audition document over the mix. Then run `dermixen mix show MIX` and report the new length.
 
 ## Workflow 3: tune a transition

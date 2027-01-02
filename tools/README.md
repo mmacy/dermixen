@@ -128,6 +128,37 @@ An annotation that already exists is kept, so a label you have corrected by ear 
 
 The MixMeister Fusion installer includes a sample playlist, at `Contents/Resources/sample playlist.mmp` inside the application bundle. It is a short demo and exercises only a narrow part of the format, so it is a starting point rather than a proper test. Real playlists exercise far more of it.
 
+## mix_review.py
+
+Build the offline [Auditioner](../.agents/skills/mix-review/SKILL.md) for Keep/Cut voting for a proposed set in any style. Use a new output directory each time. The tool calls `dermixen render --solos` once and encodes the resulting WAVs as MP3s. Allow temporary disk space for all the WAVs. The Auditioner skips fully muted decks and keeps the other track numbers unchanged.
+
+```
+python3 tools/mix_review.py draft.dmx review-01 --title "First pass"
+```
+
+Install NumPy and FFmpeg with MP3 encoding support. Build the CLI with `cargo build --release -p dermixen-cli` or point `DERMIXEN` at the executable. The tool reads artist and title tags from the configured library. Pass `--library PATH` to use a different database.
+
+Open `Auditioner.html` beside the numbered MP3s. Each solo covers the track's window in the mix at the planned tempo, gain and key lock setting. The tool removes transition fades and EQ so you can hear the record clearly. Click a title to start playback and use the timeline to jump anywhere in the solo. Listen to the whole solo when deciding and check the actual transitions separately.
+
+Choose **Keep** or **Cut** and use **Copy picks** to return the marked tracks in set order. Click the same vote again to clear it. The Auditioner tries to save votes in the browser. Save the copied text with the review to keep a durable record. `Review.json` maps the track numbers to recording hashes, filenames and durations.
+
+`Quick-listen.mp3` has one chapter per record with up to 30 seconds from the middle of the solo. `All.m3u8` plays the full solos in order. Keep these files together in the review directory.
+
+### Review transitions
+
+Run the Auditioner on a finished draft with `--transitions`. The command renders the full mix once as an MP3. To skip rendering, add `--audio draft.mp3` or `--audio draft.wav`. The tool copies that file into the review folder and checks its duration with FFprobe. Use the matching draft because different versions can have the same duration.
+
+```sh
+python3 tools/mix_review.py draft.dmx transitions-01 --transitions --audio draft.mp3
+```
+
+Open `Auditioner.html` next to the mix audio and press Play. The player advances through 20-second previews, each centered on the incoming low EQ rising from −12 dB or lower to −3 dB or higher during the overlap. When there is no such rise it labels the overlap midpoint, cut or gap. Fully muted tracks are skipped. **Full blend** includes the audible handover with up to ten seconds on either side. **Loop** repeats the current selection.
+
+- Use the arrow keys for previous and next, Space to play or pause, and **R** to replay.
+- Press **T** for Tight or **F** to flag the current moment. Repeat the verdict to clear it. Unmarked pairs stay undecided.
+- Add an optional note beneath a flagged pair. Click its flagged time to listen from five seconds earlier.
+- Use **Copy flags** to share the marked pairs, absolute mix times and notes. The page tries to save decisions in this browser. Save the copied text before closing.
+
 ## track_profile.py
 
 Prints the level of a track window by window, so an anchor can be placed on the bar where the music does what the transition needs: the kick under the incoming track's intro anchor, and the outgoing track still at full energy where its outro anchor sits.
@@ -247,6 +278,8 @@ Read the CSV and change the `proposed_year` column before applying it. A row wit
 `apply-approximate` writes only over a track that has no year, so an estimate never replaces a researched year, and it marks every year it writes with `year_is_approximate`. Running `apply` over a track later replaces the estimate with the researched year and clears the mark.
 
 ## Running the tests
+
+`test_mix_review.py` checks fixed and changing tempos, muted decks, sampler excerpts and Auditioner data. Its end-to-end tests use synthetic audio and skip when FFmpeg is unavailable. `test_transition_review.py` checks bass swaps, clamped windows, cuts, gaps, muted decks and reuse of a draft render.
 
 `tools/tests/` holds the acceptance tests for `grid_check.py`, `track_profile.py`, `discogs_release.py`, and `discogs_year.py`. They run the programs as a person runs them, on audio that `tools/tests/synth.py` writes: a kick whose pitch sweeps, a bass note that holds one pitch, and a grid put on whichever of the two the test is about. `test_reading_through_dermixen.py` checks how `grid_check.py` and `track_profile.py` find and call the `dermixen` command.
 

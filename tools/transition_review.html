@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Auditioner · Transitions</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #eff4ed;
+      --leaf: #c0e99d;
+      --dim: #abbeb6;
+      --rust: #ffb597;
+      --line: #344c43;
+      --panel: #1a2a24;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #101614;
+      color: var(--ink);
+      font: 15px/1.4 system-ui;
+      margin: auto;
+      max-width: 920px;
+      padding: 24px 16px 80px;
+    }
+    h1 {
+      font-size: clamp(24px, 4vw, 34px);
+      letter-spacing: -0.04em;
+      margin: 0;
+    }
+    h2 {
+      font-size: 17px;
+      margin: 0;
+    }
+    p {
+      margin: 6px 0;
+      color: var(--dim);
+    }
+    small,
+    .clock,
+    #progress {
+      color: var(--dim);
+      font:
+        13px ui-monospace,
+        monospace;
+    }
+    .eyebrow {
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      font-size: 11px;
+      color: var(--leaf);
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .spread {
+      justify-content: space-between;
+    }
+    button,
+    input,
+    textarea {
+      color: inherit;
+      font: inherit;
+    }
+    button {
+      font-size: 14px;
+      padding: 8px 12px;
+      background: transparent;
+      border: 1px solid #4d655a;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    button:hover:enabled {
+      background: #334b41;
+    }
+    button:disabled {
+      opacity: 0.46;
+      cursor: default;
+    }
+    button:focus-visible,
+    input:focus-visible {
+      outline: 2px solid white;
+      outline-offset: 2px;
+    }
+    #play,
+    #tight[aria-pressed="true"] {
+      color: #102219;
+      background: var(--leaf);
+      border-color: var(--leaf);
+    }
+    #flag {
+      color: var(--rust);
+      border-color: var(--rust);
+    }
+    #flag[aria-pressed="true"] {
+      background: var(--rust);
+      color: #371b0c;
+    }
+    #play {
+      min-width: 68px;
+      font-weight: 700;
+    }
+    #loop[aria-pressed="true"],
+    #full[aria-pressed="true"] {
+      background: #375044;
+      border-color: var(--leaf);
+    }
+    aside {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      padding: 10px 0;
+      background: #101614;
+    }
+    section {
+      background: var(--panel);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    #pair {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 10px 0;
+      overflow-wrap: anywhere;
+    }
+    #pair div {
+      flex: 1;
+      min-width: 0;
+    }
+    #pair div:last-child {
+      text-align: right;
+    }
+    #arrow,
+    .selected .link,
+    #clock {
+      color: var(--leaf);
+    }
+    #seek {
+      width: 100%;
+      margin: 0;
+      cursor: pointer;
+      accent-color: var(--leaf);
+    }
+    #rail {
+      position: relative;
+      margin: 0 7px;
+      pointer-events: none;
+    }
+    #mark {
+      position: absolute;
+      top: 0;
+      width: 2px;
+      height: 7px;
+      background: var(--leaf);
+    }
+    #times {
+      margin: 6px 0 12px;
+    }
+    #listHeader {
+      margin-top: 14px;
+    }
+    article {
+      border-bottom: 1px solid #27382f;
+      padding: 6px 0;
+    }
+    article.selected {
+      background: #19251f;
+      border-radius: 8px;
+    }
+    .link {
+      display: grid;
+      grid-template-columns: 56px 1fr 20px 1fr 76px 80px;
+      gap: 9px;
+      align-items: center;
+      text-align: left;
+      width: 100%;
+      border: none;
+    }
+    .link span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .num {
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .link small {
+      display: block;
+      font: 13px system-ui;
+      margin-top: 2px;
+    }
+    .state {
+      text-align: right;
+      color: var(--dim);
+    }
+    [data-vote="Flag"] .state,
+    #warning {
+      color: var(--rust);
+    }
+    [data-vote="Tight"] .state {
+      color: var(--leaf);
+    }
+    .note {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 10px 10px;
+    }
+    .note input,
+    textarea {
+      background: #101614;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      min-width: 0;
+      padding: 8px;
+      width: 100%;
+    }
+    .note button {
+      white-space: nowrap;
+      color: var(--rust);
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 650px) {
+      body {
+        padding: 16px 9px 60px;
+        font-size: 14px;
+      }
+      section {
+        padding: 10px;
+      }
+      button {
+        padding: 7px;
+        font-size: 13px;
+      }
+      .row {
+        gap: 5px;
+      }
+      #controls > .row {
+        display: contents;
+      }
+      #controls {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+      #controls button {
+        min-width: 0;
+        padding: 8px 1px;
+      }
+      .link {
+        grid-template-columns: 60px 1fr 64px;
+        gap: 3px 8px;
+      }
+      .link small,
+      .to {
+        display: none;
+      }
+      .link .out {
+        grid-area: 1/2;
+      }
+      .link .in {
+        grid-area: 2/2;
+      }
+      .link .state {
+        grid-area: 2/3;
+      }
+      .link .clock {
+        grid-area: 1/3;
+        text-align: right;
+      }
+      h2 {
+        font-size: 15px;
+      }
+      .clock,
+      small,
+      #progress {
+        font-size: 12px;
+      }
+      .keys {
+        display: none;
+      }
+    }
+  </style>
+  <header>
+    <div class="eyebrow">Auditioner · Transition review</div>
+    <h1></h1>
+    <p>
+      Play 10 seconds either side of each handover. Choose Full blend for more
+      context. Flag marks the moment you hear a problem.
+    </p>
+    <p class="keys">
+      ← / → switch blends · Space plays or pauses · R replays · T marks tight ·
+      F flags
+    </p>
+  </header>
+  <aside>
+    <section>
+      <div class="row spread">
+        <b id="which" class="eyebrow"></b><span id="progress"></span>
+      </div>
+      <div id="pair">
+        <div>
+          <h2 id="out"></h2>
+          <small id="outArtist"></small>
+        </div>
+        <span id="arrow">→</span>
+        <div>
+          <h2 id="in"></h2>
+          <small id="inArtist"></small>
+        </div>
+      </div>
+      <audio preload="metadata"></audio>
+      <input
+        id="seek"
+        type="range"
+        step="0.01"
+        aria-label="Seek within this transition"
+      />
+      <div id="rail"><div id="mark"></div></div>
+      <div class="row spread" id="times">
+        <span id="clock" class="clock"></span
+        ><span id="focus" class="clock"></span
+        ><span id="end" class="clock"></span>
+      </div>
+      <div class="row spread" id="controls">
+        <div class="row">
+          <button id="prev" aria-label="Previous transition">←</button
+          ><button id="play">Play</button
+          ><button id="next" aria-label="Next transition">→</button
+          ><button id="replay">Replay</button
+          ><button id="loop" aria-pressed="false">Loop</button
+          ><button id="full" aria-pressed="false">Full blend</button>
+        </div>
+        <div class="row">
+          <button id="tight" aria-pressed="false">Tight</button
+          ><button id="flag" aria-pressed="false">Flag</button>
+        </div>
+      </div>
+    </section>
+    <p id="warning" role="alert" hidden></p>
+  </aside>
+  <div id="listHeader" class="row spread">
+    <h2>Handovers</h2>
+    <button id="copy">Copy flags</button>
+  </div>
+  <textarea
+    id="summary"
+    rows="5"
+    hidden
+    readonly
+    aria-label="Flagged transitions"
+  ></textarea>
+  <main></main>
+  <p>
+    Click a handover to play it. Select the same verdict again to clear it.
+    Unmarked blends stay undecided. Copy flags before closing to keep a record.
+  </p>
+  <script>
+    const review = REVIEW_DATA;
+    const list = review.transitions,
+      $ = (id) => document.getElementById(id),
+      player = document.querySelector("audio");
+    const pad = (n) => String(n).padStart(2, "0");
+    const stamp = (s) =>
+      [Math.floor(s / 60), pad(Math.floor(s % 60))].join(":");
+    const pair = (t) => pad(t.outgoing) + " → " + pad(t.incoming);
+    const key = "dermixen-transitions-" + review.id;
+    let i = 0,
+      full = false,
+      loop = false,
+      start = 0,
+      end = 0,
+      votes = {},
+      finished = false;
+    function warn(message) {
+      $("warning").hidden = false;
+      $("warning").textContent = message;
+    }
+    try {
+      votes = JSON.parse(localStorage.getItem(key) || "{}") || {};
+    } catch {}
+    function save() {
+      $("copy").textContent = "Copy flags";
+      $("summary").hidden = true;
+      try {
+        localStorage.setItem(key, JSON.stringify(votes));
+      } catch {
+        warn("Storage unavailable. Copy your flags before closing.");
+      }
+    }
+    document.title = review.title + " · Transitions";
+    document.querySelector("h1").textContent = review.title;
+    player.src = review.file;
+    player.onerror = () =>
+      warn(
+        "Can't play the mix. Keep " + review.file + " beside Auditioner.html.",
+      );
+    function split(label) {
+      const at = label.indexOf(" – ");
+      return at < 0 ? [label, ""] : [label.slice(at + 3), label.slice(0, at)];
+    }
+    const rows = list.map((t, k) => {
+      const row = document.createElement("article");
+      row.innerHTML =
+        '<button class="link"><span class="num"></span><span class="out"></span><span class="to">→</span><span class="in"></span><span class="clock"></span><span class="state"></span></button><div class="note" hidden><button></button><input placeholder="Optional note" maxlength="240"></div>';
+      const get = (s) => row.querySelector(s);
+      get(".num").textContent = pair(t);
+      for (const [cls, label] of [
+        [".out", t.before],
+        [".in", t.after],
+      ]) {
+        const [title, artist] = split(label),
+          small = document.createElement("small");
+        get(cls).textContent = title;
+        small.textContent = artist;
+        get(cls).append(small);
+      }
+      get(".clock").textContent = stamp(t.center);
+      get(".link").onclick = () => select(k);
+      const input = get("input");
+      input.setAttribute("aria-label", "Note for " + pair(t));
+      input.value = votes[k]?.note || "";
+      input.oninput = () => {
+        votes[k].note = input.value;
+        save();
+      };
+      get(".note button").onclick = () => select(k, true, votes[k].at);
+      document.querySelector("main").append(row);
+      return row;
+    });
+    function update() {
+      let flagged = 0,
+        reviewed = 0;
+      rows.forEach((row, k) => {
+        const v = votes[k],
+          flag = v?.value === "Flag";
+        if (v) reviewed++;
+        if (flag) flagged++;
+        row.dataset.vote = v?.value || "";
+        row.classList.toggle("selected", k === i);
+        row.querySelector(".state").textContent = flag
+          ? "Flagged"
+          : v?.value || "—";
+        row.querySelector(".note").hidden = !flag;
+        if (flag)
+          row.querySelector(".note button").textContent = "↺ " + stamp(v.at);
+      });
+      $("progress").textContent =
+        reviewed + "/" + list.length + " reviewed · " + flagged + " flagged";
+      $("copy").disabled = !flagged;
+      $("flag").setAttribute("aria-pressed", votes[i]?.value === "Flag");
+      $("tight").setAttribute("aria-pressed", votes[i]?.value === "Tight");
+    }
+    function verdict(value) {
+      if (votes[i]?.value === value) delete votes[i];
+      else
+        votes[i] = {
+          value,
+          at: player.currentTime,
+          note: rows[i].querySelector("input").value,
+        };
+      save();
+      update();
+      if (votes[i]?.value === "Flag") {
+        const box = rows[i].getBoundingClientRect();
+        const top = document
+          .querySelector("aside")
+          .getBoundingClientRect().bottom;
+        if (box.top < top || box.bottom > innerHeight)
+          window.scrollBy(0, box.top - Math.max(top, 0));
+      }
+    }
+    function setRange() {
+      const t = list[i];
+      start = full ? t.start : Math.max(t.start, t.center - 10);
+      end = full ? t.end : Math.min(t.end, t.center + 10);
+      $("seek").min = start;
+      $("seek").max = end;
+      $("mark").style.left = ((t.center - start) / (end - start)) * 100 + "%";
+      $("focus").textContent = t.kind + " · " + stamp(t.center);
+      $("end").textContent = stamp(end);
+      $("full").setAttribute("aria-pressed", full);
+    }
+    function clock() {
+      const now = Math.max(start, Math.min(end, player.currentTime));
+      $("seek").value = now;
+      $("seek").setAttribute("aria-valuetext", stamp(now));
+      $("clock").textContent = stamp(now);
+    }
+    function play() {
+      player.play().catch((e) => {
+        if (e.name !== "AbortError")
+          warn("Could not start playback. Press Play to retry.");
+      });
+    }
+    function select(k, autoplay = true, at = null) {
+      if (k < 0 || k >= list.length) return;
+      i = k;
+      finished = false;
+      const t = list[i];
+      $("which").textContent = pair(t);
+      for (const [id, label] of [
+        ["out", t.before],
+        ["in", t.after],
+      ]) {
+        const [title, artist] = split(label);
+        $(id).textContent = title;
+        $(id + "Artist").textContent = artist;
+      }
+      if (at !== null) full = true;
+      setRange();
+      player.currentTime = at === null ? start : Math.max(start, at - 5);
+      $("prev").disabled = !i;
+      $("next").disabled = i === list.length - 1;
+      clock();
+      update();
+      if (autoplay) play();
+    }
+    function advance() {
+      clock();
+      if (player.seeking || finished || player.currentTime < end - 0.005)
+        return;
+      if (loop) select(i);
+      else if (i + 1 < list.length) select(i + 1);
+      else {
+        finished = true;
+        player.pause();
+      }
+    }
+    player.ontimeupdate = () => {
+      if (!player.paused) advance();
+      else clock();
+    };
+    player.onended = advance;
+    player.onplay = () => ($("play").textContent = "Pause");
+    player.onpause = () => ($("play").textContent = "Play");
+    player.onloadedmetadata = () => {
+      if (!player.currentTime) player.currentTime = start;
+      clock();
+    };
+    $("seek").oninput = () => {
+      finished = false;
+      player.currentTime = Number($("seek").value);
+      clock();
+    };
+    $("play").onclick = () => {
+      if (!player.paused) player.pause();
+      else if (finished || player.currentTime >= end) select(i);
+      else play();
+    };
+    $("prev").onclick = () => select(i - 1);
+    $("next").onclick = () => select(i + 1);
+    $("replay").onclick = () => select(i);
+    $("full").onclick = () => {
+      full = !full;
+      select(i);
+    };
+    $("loop").onclick = () => {
+      loop = !loop;
+      $("loop").setAttribute("aria-pressed", loop);
+    };
+    $("flag").onclick = () => verdict("Flag");
+    $("tight").onclick = () => verdict("Tight");
+    document.addEventListener("keydown", (e) => {
+      if (
+        e.ctrlKey ||
+        e.altKey ||
+        e.metaKey ||
+        e.target.matches("input:not([type=range]), textarea") ||
+        (e.target === $("seek") && e.key.startsWith("Arrow")) ||
+        e.repeat
+      )
+        return;
+      const id = {
+        arrowleft: "prev",
+        arrowright: "next",
+        " ": "play",
+        r: "replay",
+        t: "tight",
+        f: "flag",
+      }[e.key.toLowerCase()];
+      if (id) {
+        e.preventDefault();
+        $(id).click();
+      }
+    });
+    $("copy").onclick = async () => {
+      const lines = [review.title + " · Flagged transitions"];
+      list.forEach((t, k) => {
+        const v = votes[k];
+        if (v?.value === "Flag")
+          lines.push(
+            stamp(v.at) +
+              "  " +
+              pair(t) +
+              "  " +
+              t.before +
+              " → " +
+              t.after +
+              (v.note.trim() ? " · " + v.note.trim() : ""),
+          );
+      });
+      const text = lines.join("\n");
+      try {
+        await navigator.clipboard.writeText(text);
+        $("copy").textContent = "Copied";
+      } catch {
+        $("summary").value = text;
+        $("summary").hidden = false;
+        $("summary").select();
+      }
+    };
+    select(0, false);
+  </script>
+</html>
